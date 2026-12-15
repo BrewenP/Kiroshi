@@ -1,0 +1,6 @@
+defaults:
+  - tracking_schema
+  - _self_
+
+enabled: false
+tracking_uri: null

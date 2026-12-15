@@ -1,0 +1,10 @@
+defaults:
+  - paths_schema
+  - _self_
+
+name: kaggle
+mvtec_root: ${oc.env:MVTEC_ROOT,/kaggle/input/kiroshi-mvtec-ad/mvtec_ad}
+dtd_root: ${oc.env:DTD_ROOT,/kaggle/input/kiroshi-dtd/dtd}
+data_dir: /kaggle/working/data
+splits_dir: splits
+output_dir: /kaggle/working/outputs

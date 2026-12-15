@@ -1,0 +1,10 @@
+defaults:
+  - paths_schema
+  - _self_
+
+name: local
+mvtec_root: ${oc.env:MVTEC_ROOT,data/raw/mvtec_ad}
+dtd_root: ${oc.env:DTD_ROOT,data/raw/dtd}
+data_dir: data
+splits_dir: splits
+output_dir: outputs

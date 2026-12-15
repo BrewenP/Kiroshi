@@ -1,0 +1,21 @@
+defaults:
+  - data_schema
+  - _self_
+
+name: mvtec_all
+categories:
+  - bottle
+  - cable
+  - capsule
+  - carpet
+  - grid
+  - hazelnut
+  - leather
+  - metal_nut
+  - pill
+  - screw
+  - tile
+  - toothbrush
+  - transistor
+  - wood
+  - zipper

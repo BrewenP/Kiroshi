@@ -1,0 +1,32 @@
+from pathlib import Path
+
+import pytest
+
+from fake_mvtec import make_fake_category, make_fake_core_category
+from kiroshi.data.splits import make_splits, write_splits
+
+
+@pytest.fixture(scope="session")
+def fake_mvtec(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("mvtec")
+    for category in ("metal_nut", "screw"):
+        make_fake_core_category(root, category)
+    make_fake_category(root, "bottle", train_good=10, test_good=3, defects={"broken_large": 6})
+    return root
+
+
+@pytest.fixture(scope="session")
+def fake_splits_dir(fake_mvtec: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    splits_dir = tmp_path_factory.mktemp("splits")
+    for category in ("metal_nut", "screw", "bottle"):
+        write_splits(make_splits(fake_mvtec, category), splits_dir / f"{category}.csv")
+    return splits_dir
+
+
+@pytest.fixture
+def mlflow_uri(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
+    monkeypatch.setenv("MLFLOW_DISABLE_TELEMETRY", "true")
+    uri = (tmp_path / "mlruns").as_uri()
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    return uri

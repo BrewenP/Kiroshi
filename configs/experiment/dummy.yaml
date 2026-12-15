@@ -1,0 +1,8 @@
+defaults:
+  - experiment_schema
+  - _self_
+
+name: dummy
+method: dummy
+wp: wp0
+mlflow_experiment: kiroshi-dummy

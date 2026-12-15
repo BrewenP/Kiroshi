@@ -1,0 +1,6 @@
+defaults:
+  - tracking_schema
+  - _self_
+
+enabled: true
+tracking_uri: ${oc.env:MLFLOW_TRACKING_URI,null}

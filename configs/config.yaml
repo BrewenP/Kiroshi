@@ -1,0 +1,20 @@
+defaults:
+  - kiroshi_schema
+  - paths: local
+  - data: mvtec_all
+  - model: dummy
+  - experiment: dummy
+  - tracking: dagshub
+  - _self_
+
+seed: 0
+debug: false
+
+hydra:
+  job:
+    chdir: false
+  run:
+    dir: ${paths.output_dir}/runs/${experiment.name}/${now:%Y-%m-%d_%H-%M-%S}
+  sweep:
+    dir: ${paths.output_dir}/multirun/${experiment.name}/${now:%Y-%m-%d_%H-%M-%S}
+    subdir: ${hydra.job.num}
