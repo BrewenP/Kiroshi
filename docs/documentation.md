@@ -151,6 +151,8 @@ Quality targets: `make lint`, `make format`, `make typecheck`, `make test`, `mak
 - logs the resolved Hydra config as `config.yaml`;
 - logs `duration_seconds` when the run ends, to follow the Kaggle GPU quota.
 
+With `tracking=dagshub` (the default) and no `MLFLOW_TRACKING_URI`, `mlflow_run` raises `TrackingConfigError` before anything is logged. Use `tracking=offline` to run without MLflow.
+
 Naming: experiments `kiroshi-part1`, `kiroshi-lora`, `kiroshi-generation`, `kiroshi-final` (and `kiroshi-dummy` for the WP0 check); run names `{method}_{category}_s{seed}`, built by `kiroshi.tracking.run_name`.
 
 Manifests (`kiroshi.pipeline`): each step output folder holds a `_manifest.json` with the resolved config, the commit hash and a fingerprint of the inputs. `should_skip_step` skips a step whose manifest matches the current config and inputs; the commit hash is recorded but not compared, so a documentation commit does not invalidate results. `fingerprint(paths)` hashes paths and sizes by default, or file contents with `content=True`. `pending(outputs)` lists the files a resumed step still has to write.

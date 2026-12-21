@@ -18,6 +18,10 @@ GIT_SHA_ENV_VAR = "KIROSHI_GIT_SHA"
 UNKNOWN_SHA = "unknown"
 
 
+class TrackingConfigError(RuntimeError):
+    pass
+
+
 def git_sha() -> str:
     if sha := os.environ.get(GIT_SHA_ENV_VAR):
         return sha
@@ -63,8 +67,12 @@ def run_name(method: str, category: str, seed: int) -> str:
 
 @contextmanager
 def mlflow_run(cfg: DictConfig, experiment: str, run_name: str) -> Iterator[mlflow.ActiveRun]:
-    if cfg.tracking.tracking_uri:
-        mlflow.set_tracking_uri(cfg.tracking.tracking_uri)
+    if not cfg.tracking.tracking_uri:
+        raise TrackingConfigError(
+            "Tracking is enabled but MLFLOW_TRACKING_URI is not set: "
+            "add it to .env, or run with tracking=offline"
+        )
+    mlflow.set_tracking_uri(cfg.tracking.tracking_uri)
     mlflow.set_experiment(experiment)
     start = time.perf_counter()
     with mlflow.start_run(run_name=run_name, tags=run_tags(cfg)) as run:

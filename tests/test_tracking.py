@@ -7,7 +7,14 @@ from omegaconf import OmegaConf
 
 from kiroshi import tracking
 from kiroshi.experiments.dummy import dummy_metrics, run_dummy
-from kiroshi.tracking import git_is_dirty, git_sha, mlflow_run, run_name, run_tags
+from kiroshi.tracking import (
+    TrackingConfigError,
+    git_is_dirty,
+    git_sha,
+    mlflow_run,
+    run_name,
+    run_tags,
+)
 
 
 def make_cfg(tracking_uri: str | None = None, enabled: bool = True):
@@ -82,3 +89,11 @@ def test_run_dummy(mlflow_uri: str, tmp_path: Path) -> None:
 
 def test_run_dummy_offline(tmp_path: Path) -> None:
     assert "dummy_mean" in run_dummy(make_cfg(enabled=False), tmp_path)
+
+
+def test_mlflow_run_requires_tracking_uri() -> None:
+    with (
+        pytest.raises(TrackingConfigError, match="tracking=offline"),
+        mlflow_run(make_cfg(tracking_uri=None), "kiroshi-test", "dummy_screw_s1"),
+    ):
+        pass
