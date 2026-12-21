@@ -44,7 +44,7 @@ Environment variables are read from a `.env` file at the repository root (ignore
 
 | Variable | Role |
 | --- | --- |
-| `MVTEC_ROOT`, `DTD_ROOT` | Dataset locations; default to `data/raw/mvtec_ad` and `data/raw/dtd` |
+| `MVTEC_ROOT`, `DTD_ROOT` | Dataset locations; default to `data/raw/mvtec_ad` and `data/raw/dtd`. Leave them unset rather than empty: an empty value points to the repository root |
 | `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD` | DagsHub MLflow server and credentials |
 | `HF_TOKEN` | Hugging Face Hub token (LoRA weights) |
 | `KIROSHI_UNSEAL_TEST` | Set to `1` only for the final evaluation (section 3) |
