@@ -102,6 +102,25 @@ The `test` rows of `metal_nut` and `screw` are sealed until WP7. `kiroshi.data.m
 
 ## 4. Modules
 
+Package `kiroshi`, under `src/kiroshi/`. Scripts in `scripts/` only parse the Hydra config and call these functions.
+
+| Module | Role | Main entries |
+| --- | --- | --- |
+| `cli` | Shared setup of every script: loads `.env` and registers the config schemas before `@hydra.main` runs. | `prepare`, `CONFIG_PATH`, `CONFIG_NAME` |
+| `config` | Dataclass schemas of every config group, registered in Hydra's `ConfigStore`. | `KiroshiConfig`, `PathsConfig`, `DataConfig`, `ModelConfig`, `ExperimentConfig`, `TrackingConfig`, `register_configs`, `data_fraction` |
+| `data.categories` | The 15 MVTec AD categories, the two core ones, the non-generatable defect types and the expected counts. | `ALL_CATEGORIES`, `CORE_CATEGORIES`, `NON_GENERATABLE_DEFECTS`, `EXPECTED_COUNTS` |
+| `data.download` | Archive download, SHA-256 check, extraction, tree verification and per-file checksums (section 3). | `fetch_archive`, `extract_archive`, `verify_mvtec`, `write_tree_checksums`, `verify_tree_checksums`, `counts_markdown`, `DataIntegrityError` |
+| `data.splits` | Deterministic split of a category into `train`, `val`, `pool`, `test`, and CSV input/output. | `make_splits`, `write_splits`, `read_splits`, `stable_hash` |
+| `data.mvtec` | Loading a split with the sealed test guard, and the PyTorch dataset. | `load_split`, `MVTecDataset`, `SealedTestError` |
+| `data.transforms` | Image and mask to tensor: resize, center crop, ImageNet normalization, mask binarization. | `image_to_tensor`, `mask_to_tensor`, `empty_mask` |
+| `pipeline` | Step manifests, input fingerprints, skip and resume logic (section 6). | `fingerprint`, `write_manifest`, `should_skip_step`, `pending` |
+| `tracking` | MLflow run with the project tags, resolved config and duration (section 6). | `mlflow_run`, `run_tags`, `run_name`, `git_sha` |
+| `experiments.dummy` | WP0 check: a seeded random 64x64 batch and the CUDA status, logged to MLflow with a manifest. | `run_dummy`, `dummy_metrics` |
+| `utils.io` | Chunked SHA-256 of a file, JSON read and write. | `sha256_file`, `read_json`, `write_json` |
+| `utils.seed` | Seeds Python, NumPy and PyTorch, optionally with deterministic kernels. | `seed_everything` |
+
+Each module has its test file in `tests/` (`test_<module>.py`). `tests/fake_mvtec.py` builds a small MVTec-shaped tree of 64x64 images in a temporary folder, so no test needs the real dataset.
+
 ## 5. Configs and commands
 
 All entry points are Hydra applications using `configs/config.yaml`. Every config group is backed by a dataclass schema in `src/kiroshi/config.py`, registered in Hydra's `ConfigStore`: an unknown key or a wrong type stops the launch before any computation.
