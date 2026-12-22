@@ -46,3 +46,20 @@ def test_dummy_train_script(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert list((tmp_path / "outputs").rglob("_manifest.json"))
+
+
+def test_score_then_evaluate_scripts(
+    fake_mvtec: Path, fake_splits_dir: Path, tmp_path: Path
+) -> None:
+    overrides = [
+        "data=screw",
+        "data.image_size=64",
+        "tracking=offline",
+        f"paths.mvtec_root={fake_mvtec}",
+        f"paths.splits_dir={fake_splits_dir}",
+        f"paths.output_dir={tmp_path / 'outputs'}",
+    ]
+    for name in ("score.py", "evaluate.py", "measure_crop_loss.py"):
+        result = run_script(name, *overrides, env=base_env())
+        assert result.returncode == 0, result.stderr
+    assert (tmp_path / "outputs" / "metrics" / "val_pool" / "metrics.csv").is_file()

@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test check data splits dummy
+.PHONY: install lint format typecheck test check data splits dummy crop-loss score evaluate
 
 install:
 	uv sync --extra core --extra dev
@@ -29,3 +29,12 @@ splits:
 
 dummy:
 	uv run python scripts/train.py experiment=dummy data=screw
+
+crop-loss:
+	uv run python scripts/measure_crop_loss.py paths=local
+
+score:
+	uv run python scripts/score.py $(ARGS)
+
+evaluate:
+	uv run python scripts/evaluate.py $(ARGS)
