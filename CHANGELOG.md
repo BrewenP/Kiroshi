@@ -12,3 +12,9 @@ All notable changes to this project are listed here. Versions follow the work pa
 - Deterministic splits with the sealed test guard.
 - Typed Hydra configs, MLflow tracking, step manifests, Kaggle launcher and dummy experiment.
 - Common evaluation geometry for anomaly maps and masks.
+- Metrics: image and pixel AUROC, pixel AP, AUPRO checked against anomalib, operating point, bootstrap intervals and paired differences.
+- Common score format, `score.py` and `evaluate.py`.
+
+### Changed
+
+- Images are no longer center-cropped to 224x224: the crop removed 13 % of the defect pixels of one `screw` defect type.

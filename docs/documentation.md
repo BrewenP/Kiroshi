@@ -100,7 +100,7 @@ The `test` rows of `metal_nut` and `screw` are sealed until WP7. `kiroshi.data.m
 
 ### Dataset and preprocessing
 
-`MVTecDataset(split_df, root, image_size, crop_size, transform=None, return_mask=True)` returns `{"image", "mask", "label", "defect_type", "path"}`. Images are resized to `image_size` (bilinear, antialiased), center-cropped to `crop_size` when it is set, and normalized with ImageNet statistics. Masks follow the same geometry with nearest-neighbour resizing (`NEAREST_EXACT`) and are binarized at 0.5; good images get an empty mask. `transform`, if given, receives and returns `(image, mask)` tensors.
+`MVTecDataset(split_df, root, image_size, crop_size, transform=None, return_mask=True)` returns `{"image", "mask", "label", "defect_type", "path"}`. Images are resized to `image_size` (bilinear, antialiased), center-cropped to `crop_size` when it is set (off by default, see section 7), and normalized with ImageNet statistics. Masks follow the same geometry with nearest-neighbour resizing (`NEAREST_EXACT`) and are binarized at 0.5; good images get an empty mask. `transform`, if given, receives and returns `(image, mask)` tensors.
 
 ## 4. Modules
 
@@ -115,12 +115,42 @@ Package `kiroshi`, under `src/kiroshi/`. Scripts in `scripts/` only parse the Hy
 | `data.splits` | Deterministic split of a category into `train`, `val`, `pool`, `test`, and CSV input/output. | `make_splits`, `write_splits`, `read_splits`, `stable_hash` |
 | `data.mvtec` | Loading a split with the sealed test guard, and the PyTorch dataset. | `load_split`, `MVTecDataset`, `SealedTestError` |
 | `data.transforms` | Image and mask to tensor: resize, center crop, ImageNet normalization, mask binarization. | `image_to_tensor`, `mask_to_tensor`, `empty_mask` |
-| `metrics.geometry` | Brings anomaly maps and masks `[N, H, W]` to the common evaluation geometry: 256x256 (bilinear for maps, nearest for masks), then a 224x224 center crop. 224x224 arrays are treated as already cropped and left as they are. `crop=False` keeps 256x256 and rejects 224x224 arrays. Masks come out boolean. | `to_eval_geometry`, `EVAL_SIZE`, `EVAL_CROP` |
+| `metrics.geometry` | Brings anomaly maps and masks `[N, H, W]` to 256x256 (bilinear for maps, nearest for masks), so that every method is measured on the same pixels. `crop=True` adds a 224x224 center crop; without it, 224x224 arrays are rejected because their border is lost. Masks come out boolean. | `to_eval_geometry`, `EVAL_SIZE`, `EVAL_CROP` |
+| `metrics.binary_inputs` | Checks scores and labels and rescales scores to [0, 1] before torchmetrics. | `to_binary_inputs` |
+| `metrics.auroc` | AUROC per image and per pixel. | `image_auroc`, `pixel_auroc` |
+| `metrics.average_precision` | Average precision per pixel. | `pixel_ap` |
+| `metrics.aupro` | Area under the per-region overlap curve up to a false positive rate of 0.3. | `aupro` |
+| `metrics.pixel_counts` | Per-image pixel counts at shared thresholds, from which the pixel metrics of any resample of images are computed quickly. | `count_pixels`, `PixelCounts` |
+| `metrics.threshold` | Decision threshold from good images, and rates at that threshold. | `threshold_from_normals`, `operating_point` |
+| `metrics.bootstrap` | Confidence intervals by stratified bootstrap, and paired differences between two methods. | `bootstrap_ci`, `paired_bootstrap_diff`, `is_better` |
+| `evaluation.protocol` | Interface shared by every evaluated method. | `AnomalyModel` |
+| `evaluation.random_model` | Seeded random model (`model=dummy`), to check the pipeline without a real model. | `RandomModel` |
+| `evaluation.scores` | Reads and writes the common score format (section 6). | `write_scores`, `read_scores` |
+| `evaluation.score` | Scoring step: a model and splits in, scores and maps out. New models are added to `MODELS`. | `run_scoring`, `score_images`, `MODELS` |
+| `evaluation.evaluate` | Evaluation step, on CPU: scores in, metrics with intervals out. | `run_evaluation`, `evaluate_scope`, `scopes` |
 | `pipeline` | Step manifests, input fingerprints, skip and resume logic (section 6). | `fingerprint`, `write_manifest`, `should_skip_step`, `pending` |
 | `tracking` | MLflow run with the project tags, resolved config and duration (section 6). | `mlflow_run`, `run_tags`, `run_name`, `git_sha` |
 | `experiments.dummy` | WP0 check: a seeded random 64x64 batch and the CUDA status, logged to MLflow with a manifest. | `run_dummy`, `dummy_metrics` |
 | `utils.io` | Chunked SHA-256 of a file, JSON read and write. | `sha256_file`, `read_json`, `write_json` |
 | `utils.seed` | Seeds Python, NumPy and PyTorch, optionally with deterministic kernels. | `seed_everything` |
+
+### Metrics
+
+| Metric | Question it answers | Watch out for |
+| --- | --- | --- |
+| Image AUROC | Does a defective image score higher than a good one? | Says nothing about the threshold. |
+| Pixel AUROC | Same question, pixel by pixel. | Stays high with many false alarms, because normal pixels are so numerous; large defects dominate. |
+| Pixel AP | Among flagged pixels, how many are really defective, at every recall level? | Depends on the share of defective pixels: compare methods on the same images only. |
+| AUPRO | Is every defect region covered, large or small, with at most 30 % of normal pixels flagged? | A one-pixel region weighs as much as a large one. |
+| Escape rate, false reject rate, recall, precision | What happens on the line once the threshold is set? | Depend on an uncertain threshold. |
+
+Conventions:
+
+- Higher scores mean more anomalous. An image is rejected when `score >= threshold`.
+- The threshold is the 99th percentile of the `val` scores (`numpy.quantile`, linear interpolation). With 22 (`metal_nut`) and 32 (`screw`) images it lies between the two highest scores, so the expected false reject rate on new good images is about 5 % and 3.6 % (simulated, assuming exchangeable images), not 1 %.
+- Undefined rates (no defective image, nothing rejected) are `nan`. An interval is `nan` as soon as one resample is undefined.
+- Intervals are 95 % percentile bootstrap intervals over 1,000 resamples of images, stratified by label. The threshold is held fixed in the intervals of the rates; its own interval is reported next to them. Because a bootstrap sample never exceeds the observed maximum, the threshold interval underestimates the upper side. A rate observed at exactly 0 or 1 gets a zero-width interval, which does not mean certainty.
+- A method is declared better only when the interval of the paired difference is entirely above 0 (`is_better`).
 
 Each module has its test file in `tests/` (`test_<module>.py`). `tests/fake_mvtec.py` builds a small MVTec-shaped tree of 64x64 images in a temporary folder, so no test needs the real dataset.
 
@@ -136,13 +166,21 @@ All entry points are Hydra applications using `configs/config.yaml`. Every confi
 | `experiment` | `dummy` | `ExperimentConfig` |
 | `tracking` | `dagshub`, `offline` | `TrackingConfig` |
 
-Top-level keys: `seed` (default 0) and `debug`. `debug=true` restricts a step to 1 % of its data (`kiroshi.config.data_fraction`); every long job is preceded by such a pass. Hydra writes each run's resolved config and log to `outputs/runs/<experiment>/<timestamp>/`. Logging goes through Python's `logging`, configured by Hydra; scripts do not use `print`.
+Top-level keys: `split` (splits to score or evaluate, default `[val, pool]`), `seed` (default 0) and `debug`. `model.checkpoint` is the path of a trained model, when the model needs one. `debug=true` restricts a step to 1 % of its data (`kiroshi.config.data_fraction`); every long job is preceded by such a pass. Hydra writes each run's resolved config and log to `outputs/runs/<experiment>/<timestamp>/`. Logging goes through Python's `logging`, configured by Hydra; scripts do not use `print`.
 
 | Step | Command | Make target |
 | --- | --- | --- |
 | Data | `uv run python scripts/download_data.py paths=local` | `make data` |
 | Splits | `uv run python scripts/make_splits.py paths=local` | `make splits` |
 | Dummy run | `uv run python scripts/train.py experiment=dummy data=screw` | `make dummy` |
+| Defect pixels lost to a center crop | `uv run python scripts/measure_crop_loss.py paths=local` | `make crop-loss` |
+| Scoring | `uv run python scripts/score.py data=screw "split=[val,pool]"` | `make score ARGS="..."` |
+| Evaluation | `uv run python scripts/evaluate.py "split=[val,pool]"` | `make evaluate ARGS="..."` |
+
+`score.py` writes one folder per split. It loads every requested split before the model, so asking for the sealed test stops the step at once. `evaluate.py` evaluates every run found in the scores folder:
+
+- with `split=[val,pool]`, on the good images of `val` and the defects of `pool`. This is for development: the threshold comes from the same good images, so the false reject rate is optimistic;
+- with `split=[val,test]`, on `test` only, with the threshold from `val`. It needs `KIROSHI_UNSEAL_TEST=1`.
 
 Quality targets: `make lint`, `make format`, `make typecheck`, `make test`, `make check`.
 
@@ -159,6 +197,16 @@ With `tracking=dagshub` (the default) and no `MLFLOW_TRACKING_URI`, `mlflow_run`
 Naming: experiments `kiroshi-part1`, `kiroshi-lora`, `kiroshi-generation`, `kiroshi-final` (and `kiroshi-dummy` for the WP0 check); run names `{method}_{category}_s{seed}`, built by `kiroshi.tracking.run_name`.
 
 Manifests (`kiroshi.pipeline`): each step output folder holds a `_manifest.json` with the resolved config, the commit hash and a fingerprint of the inputs. `should_skip_step` skips a step whose manifest matches the current config and inputs; the commit hash is recorded but not compared, so a documentation commit does not invalidate results. `fingerprint(paths)` hashes paths and sizes by default, or file contents with `content=True`. `pending(outputs)` lists the files a resumed step still has to write.
+
+Scores, one folder per run and split, `outputs/scores/<method>_<category>_s<seed>/<split>/` (`outputs/scores_debug/` with `debug=true`):
+
+| File | Content |
+| --- | --- |
+| `scores.csv` | `image_path`, `label`, `defect_type`, `score` (full precision) |
+| `maps.npz` | one float16 array `[H, W]` per image, keyed by `image_path` |
+| `_manifest.json` | written last: a folder without it is unfinished, and `evaluate.py` refuses it |
+
+`evaluate.py` writes `outputs/metrics/<val_pool or test>/metrics.csv`: one row per method, category, seed and scope, with `<metric>`, `<metric>_low` and `<metric>_high`. Scopes are `all`, each defect type (with all good images) and, for `metal_nut`, `all_but_flip`.
 
 | Artifact | Location |
 | --- | --- |
@@ -186,5 +234,44 @@ Manifests (`kiroshi.pipeline`): each step output folder holds a `_manifest.json`
 | 2026-12-21 | MVTec AD archive downloaded in a browser and placed in `data/archives/`. | The server answers HTTP 403 to Python's `urllib`; the script accepts an archive already present and still checks its SHA-256 (identical). DTD downloads normally. | `scripts/download_data.py` run on 2026-12-21 |
 | 2026-12-22 | Masks are resized with `NEAREST_EXACT` instead of `NEAREST`. | `NEAREST` reads the corner of each target pixel instead of its center: a centered square in a 700x700 mask (the size of `metal_nut` images) ended up half a pixel off at 256x256, out of line with the image. | `tests/test_transforms.py`; PyTorch `interpolate` documentation |
 | 2026-12-22 | Any 224x224 array given to `to_eval_geometry` is read as already cropped. | The size is the only information available at that point. A model that outputs 224x224 maps of the whole image must resize them to 256x256 first. | Spec section 5.1 |
+| 2026-12-22 | No center crop, for any method: `crop_size` and `to_eval_geometry` default to the full 256x256 image. | On `pool`, the 224 crop removes 2.7 % of the defect pixels of `screw` and 13.2 % for `manipulated_front` (up to 54 % of one defect); 0.3 % on `metal_nut`. The project limit was 1 %. PatchCore keeps its method but not the crop of its paper: 32x32 patches instead of 28x28 (31 % more), and the anomalib baselines must run without crop too. | `scripts/measure_crop_loss.py`; spec section 5.1 |
+| 2026-12-22 | Pixel AP added to the metrics of the spec. | Pixel AUROC barely separates methods on `screw` (97.0 to 99.7) where AP goes from 34 to 73. | [AnomalyDiffusion, table 5](https://arxiv.org/pdf/2312.05767) |
+| 2026-12-22 | Scores are rescaled to [0, 1] before torchmetrics. | torchmetrics applies a sigmoid to scores outside [0, 1]. PatchCore distances (tens) would saturate it and become ties. | torchmetrics 1.x `normalize_logits_if_needed`; `tests/test_auroc.py` |
+| 2026-12-22 | AUPRO thresholds are evenly spaced in false positive rate, not in score. | Spacing in score wastes thresholds where the curve does not move. Here the error is bounded by about 1 / (2 x 1000). Largest gap with anomalib on the reference cases: 2e-6. | `tests/fixtures/aupro_reference.npz`, anomalib 2.9.0 |
+| 2026-12-22 | No difference of definition found between our AUPRO and anomalib 2.9.0. | Both use 8-connected regions, the pooled normal pixels, linear interpolation at the limit and division by it. anomalib uses every distinct score as a threshold. | anomalib 2.9.0 `metrics/aupro.py` |
+| 2026-12-22 | `skimage.measure.label` for connected regions, instead of `scipy.ndimage.label`. | Same result; scikit-image is already a declared dependency, scipy is not. | `pyproject.toml` |
+| 2026-12-22 | Intervals of the pixel metrics are computed from per-image counts. | Recomputing them from millions of pixels 1,000 times would take about an hour per method. The approximation is below 1e-3 in the tests for AUROC and AUPRO, 2e-3 for AP; the reported AUROC and AP values themselves are exact. | `tests/test_average_precision.py`, `tests/test_auroc.py` |
+
+### Design rationale
+
+Choices inherited from the project plan, with the alternatives that were considered. Published figures come from the linked papers and use different settings, so differences of a few tenths are not meaningful.
+
+| Choice | Alternatives | Why | Known limits |
+| --- | --- | --- | --- |
+| PatchCore for part 1 | PaDiM, DRAEM, EfficientAD, AnomalyDINO, Dinomaly | No training loop, small enough to reimplement, can be checked against anomalib. [99.0 image AUROC](https://ar5iv.labs.arxiv.org/html/2106.08265) on MVTec AD with a 10 % coreset. | No longer the strongest method: 94.7 against 98.9 for [Dinomaly](https://arxiv.org/html/2405.14325v5) on VisA. Slower than [EfficientAD](https://arxiv.org/pdf/2303.14535v3). Beating PatchCore does not mean beating every unsupervised method. |
+| MVTec AD | [VisA](https://github.com/amazon-science/spot-diff), [MVTec AD 2](https://www.mvtec.com/company/research/datasets/mvtec-ad-2) | Defects sorted by type with pixel masks, and published results for both parts of the project. | [Close to saturation](https://arxiv.org/abs/2503.21622v1); non-commercial license. |
+| `metal_nut` and `screw` | Any other pair | Published pixel results point in opposite directions: a U-Net trained on diffusion defects beats DRAEM on `metal_nut` (AP 98.7 against 91.6) and loses on `screw` (51.8 against 72.9) ([AnomalyDiffusion, table 5](https://arxiv.org/pdf/2312.05767)). | PatchCore already reaches [100 image AUROC on `metal_nut`](https://openaccess.thecvf.com/content/CVPR2022/supplemental/Roth_Towards_Total_Recall_CVPR_2022_supplemental.pdf), so that metric cannot rank methods there. |
+| One third of each defect type in `pool`, random draw | First third by file number | Same proportions as [AnomalyDiffusion](https://arxiv.org/pdf/2312.05767); a random draw avoids an ordering bias. | Not the same images as published work, so results are not directly comparable. A single draw: its variance is not measured. |
+| Threshold from `val` | Cross-validation on all normal training images | Keeps the test set sealed. | With 22 and 32 normal images, a new normal image exceeds the highest `val` score with probability 1/(n+1), or 4.3 % and 3.0 %. A 1 % false reject rate cannot be reached reliably. |
+| Procedural generator (DRAEM textures, CutPaste scars) | [NSA](https://arxiv.org/pdf/2109.15222) | Needs no real defect and no GPU; [realism is not required](https://ar5iv.labs.arxiv.org/html/2108.07610) according to DRAEM. | Deformations such as `bent` are poorly imitated. |
+| Diffusion generator (DefectFill) | [AnomalyDiffusion](https://arxiv.org/pdf/2312.05767), [DualAnoDiff](https://arxiv.org/html/2408.13509) | Inpainting keeps the rest of the part unchanged and gives an exact mask; [better than AnomalyDiffusion](https://arxiv.org/html/2503.13985v2) on the 10 objects it reports. | No published figures for `metal_nut` or `screw`; structural defects are a stated weakness; no public code found. It learns from the real defects in `pool`, so M3 is not a zero-defect method. |
+| U-Net detector | [SuperSimpleNet](https://arxiv.org/html/2408.03143v2), transformer segmenters | Same kind of downstream model as AnomalyDiffusion and DefectFill. The study compares defect sources, not detectors. | At 256x256, `screw` images are reduced four times and thin defects may vanish. |
+| Hydra | argparse, hand-written YAML loader | Typed configs, groups and multirun for the 30 final runs. | Steep learning curve; [maintained by its creator](https://hydra.cc/blog/2026/08/13/independent-stewardship/) since August 2026. |
+| MLflow on DagsHub | Weights & Biases, TensorBoard, CSV files | Open source client, so the server can be replaced; [free for public repositories](https://dagshub.com/plans). | Private repositories are limited to 100 experiments. |
+| uv | pip-tools, Poetry, conda | One lockfile [valid on Windows and Linux](https://docs.astral.sh/uv/concepts/resolution/). | Young tool; `pyproject.toml` stays standard, so leaving it is easy. |
+| Kaggle | Colab, rented GPU | Free, with a [weekly quota of about 30 hours](https://fastero.com/blog/kaggle-notebooks) that can be planned. | Sessions stop after 12 hours, so long jobs need checkpoints. |
+
+Choices made for the evaluation:
+
+| Choice | Alternatives | Why | Known limits |
+| --- | --- | --- | --- |
+| Four ranking metrics side by side | A single headline metric | Each hides something: image AUROC ignores location, pixel AUROC flatters large defects and rare false alarms, AP depends on defect size, AUPRO ignores false alarms beyond 30 %. | More numbers to read. Which ones carry the conclusion must be fixed before the test is opened. |
+| Percentile bootstrap | Closed-form intervals (DeLong for AUROC), BCa bootstrap | One method for every metric, including AUPRO, which has no closed form. | Less accurate than BCa on small samples and near 0 or 1. |
+| Images as the resampled unit | Pixels | Pixels of one image are not independent; resampling them would give intervals far too narrow. | Few images, so wide intervals. |
+| Stratified by label | Plain resampling | Keeps the number of good and defective images, which were fixed by the dataset, and avoids resamples with a single class. | Ignores the uncertainty on the defect rate. |
+| Paired differences | Comparing two separate intervals | Both methods see the same images, so the difficulty shared by both cancels out and smaller gaps can be detected. | No correction for testing several pairs of methods. |
+| Scoring and evaluation as two steps | One script | Metrics can change without using the GPU again. | Maps take disk space. |
+| float16 maps | float32 | Half the size before compression. AUROC and AUPRO move by less than 1e-6 on synthetic maps, AP by 1e-4. | Limited to values below 65,504; `write_scores` raises an error beyond. |
+| `AnomalyModel` as a `Protocol` | Abstract base class | anomalib models can be adapted without inheriting from our code, and pyright checks the methods. | Not checked at run time. |
 
 ## 8. Hypotheses
