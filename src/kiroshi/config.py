@@ -29,6 +29,7 @@ class DataConfig:
 @dataclass
 class ModelConfig:
     name: str = MISSING
+    checkpoint: str | None = None
     params: dict[str, Any] = field(default_factory=dict)
 
 
@@ -53,6 +54,7 @@ class KiroshiConfig:
     model: ModelConfig = MISSING
     experiment: ExperimentConfig = MISSING
     tracking: TrackingConfig = MISSING
+    split: list[str] = field(default_factory=lambda: ["val", "pool"])
     seed: int = 0
     debug: bool = False
 

@@ -1,9 +1,14 @@
 from pathlib import Path
 
 import pytest
+from hydra import compose, initialize_config_dir
+from omegaconf import DictConfig
 
 from fake_mvtec import make_fake_category, make_fake_core_category
+from kiroshi.config import register_configs
 from kiroshi.data.splits import make_splits, write_splits
+
+CONFIG_DIR = str(Path(__file__).resolve().parents[1] / "configs")
 
 
 @pytest.fixture(scope="session")
@@ -30,3 +35,25 @@ def mlflow_uri(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     uri = (tmp_path / "mlruns").as_uri()
     monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
     return uri
+
+
+@pytest.fixture
+def make_cfg(fake_mvtec: Path, fake_splits_dir: Path, tmp_path: Path):
+    register_configs()
+
+    def make(*overrides: str) -> DictConfig:
+        with initialize_config_dir(version_base=None, config_dir=CONFIG_DIR):
+            return compose(
+                "config",
+                overrides=[
+                    "data=metal_nut",
+                    "data.image_size=64",
+                    "tracking=offline",
+                    f"paths.mvtec_root={fake_mvtec.as_posix()}",
+                    f"paths.splits_dir={fake_splits_dir.as_posix()}",
+                    f"paths.output_dir={tmp_path.as_posix()}",
+                    *overrides,
+                ],
+            )
+
+    return make
