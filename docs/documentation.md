@@ -100,7 +100,7 @@ The `test` rows of `metal_nut` and `screw` are sealed until WP7. `kiroshi.data.m
 
 ### Dataset and preprocessing
 
-`MVTecDataset(split_df, root, image_size, crop_size, transform=None, return_mask=True)` returns `{"image", "mask", "label", "defect_type", "path"}`. Images are resized to `image_size` (bilinear, antialiased), center-cropped to `crop_size` when it is set, and normalized with ImageNet statistics. Masks follow the same geometry with nearest-neighbour resizing and are binarized at 0.5; good images get an empty mask. `transform`, if given, receives and returns `(image, mask)` tensors.
+`MVTecDataset(split_df, root, image_size, crop_size, transform=None, return_mask=True)` returns `{"image", "mask", "label", "defect_type", "path"}`. Images are resized to `image_size` (bilinear, antialiased), center-cropped to `crop_size` when it is set, and normalized with ImageNet statistics. Masks follow the same geometry with nearest-neighbour resizing (`NEAREST_EXACT`) and are binarized at 0.5; good images get an empty mask. `transform`, if given, receives and returns `(image, mask)` tensors.
 
 ## 4. Modules
 
@@ -183,5 +183,6 @@ Manifests (`kiroshi.pipeline`): each step output folder holds a `_manifest.json`
 | 2026-12-11 | Manifests compare config and inputs, not the commit hash. | A commit that does not change a step should not force a rerun. | Spec section 8.4 |
 | 2026-12-11 | The CI does not build a demo image yet. | `demo/` is written in WP8; the Docker build is added then. | Spec section 9 |
 | 2026-12-21 | MVTec AD archive downloaded in a browser and placed in `data/archives/`. | The server answers HTTP 403 to Python's `urllib`; the script accepts an archive already present and still checks its SHA-256 (identical). DTD downloads normally. | `scripts/download_data.py` run on 2026-12-21 |
+| 2026-12-22 | Masks are resized with `NEAREST_EXACT` instead of `NEAREST`. | `NEAREST` reads the corner of each target pixel instead of its center: a centered square in a 700x700 mask (the size of `metal_nut` images) ended up half a pixel off at 256x256, out of line with the image. | `tests/test_transforms.py`; PyTorch `interpolate` documentation |
 
 ## 8. Hypotheses

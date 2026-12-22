@@ -26,3 +26,11 @@ def test_mask_is_binary_after_resize() -> None:
 def test_empty_mask() -> None:
     assert empty_mask(256, 224).shape == (1, 224, 224)
     assert empty_mask(256, None).shape == (1, 256, 256)
+
+
+def test_resized_mask_is_not_shifted() -> None:
+    mask = np.zeros((700, 700), dtype=np.uint8)
+    mask[290:410, 290:410] = 255
+    tensor = mask_to_tensor(Image.fromarray(mask), 256, None)[0]
+    assert torch.equal(tensor, tensor.flip(0))
+    assert torch.equal(tensor, tensor.flip(1))

@@ -24,7 +24,9 @@ def image_to_tensor(
 
 def mask_to_tensor(mask: Image.Image, image_size: int, crop_size: int | None) -> torch.Tensor:
     tensor = F.to_dtype(F.pil_to_tensor(mask.convert("L")), torch.float32, scale=True)
-    tensor = F.resize(tensor, [image_size, image_size], interpolation=F.InterpolationMode.NEAREST)
+    tensor = F.resize(
+        tensor, [image_size, image_size], interpolation=F.InterpolationMode.NEAREST_EXACT
+    )
     if crop_size is not None:
         tensor = F.center_crop(tensor, [crop_size, crop_size])
     return (tensor >= MASK_THRESHOLD).float()
