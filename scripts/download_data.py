@@ -32,7 +32,7 @@ def main(cfg: DictConfig) -> None:
         extract_archive(fetch_archive(MVTEC_ARCHIVE, archives_dir), mvtec_root)
     counts = verify_mvtec(mvtec_root, categories)
     write_tree_checksums(mvtec_root)
-    (data_dir / "README.md").write_text(counts_markdown(counts), encoding="utf-8")
+    (data_dir / "README.md").write_text(counts_markdown(counts), encoding="utf-8", newline="\n")
     logger.info("MVTec AD verified: %d images", sum(r["count"] for r in counts))
 
     if not dtd_root.is_dir():
