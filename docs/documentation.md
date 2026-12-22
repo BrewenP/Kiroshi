@@ -65,6 +65,8 @@ MVTec AD (CC BY-NC-SA 4.0) and DTD (research only). `scripts/download_data.py`:
 4. Writes the counts per category, split and defect type to `data/README.md`.
 5. Does the same download and checksum for DTD.
 
+On 2026-12-21 the MVTec server refused downloads from Python (HTTP 403). Download the archive in a browser from the URL in `kiroshi.data.download.MVTEC_ARCHIVE` and place it in `data/archives/` under its original name; the script then verifies it and goes on.
+
 The archive URLs and hashes are those of anomalib 2.9.0.
 
 ### Splits
@@ -180,5 +182,6 @@ Manifests (`kiroshi.pipeline`): each step output folder holds a `_manifest.json`
 | 2026-12-11 | Exact counts are checked for `metal_nut` and `screw` only; other categories are checked for structure and masks. | The spec fixes counts for the two core categories only. | Spec section 3.2 |
 | 2026-12-11 | Manifests compare config and inputs, not the commit hash. | A commit that does not change a step should not force a rerun. | Spec section 8.4 |
 | 2026-12-11 | The CI does not build a demo image yet. | `demo/` is written in WP8; the Docker build is added then. | Spec section 9 |
+| 2026-12-21 | MVTec AD archive downloaded in a browser and placed in `data/archives/`. | The server answers HTTP 403 to Python's `urllib`; the script accepts an archive already present and still checks its SHA-256 (identical). DTD downloads normally. | `scripts/download_data.py` run on 2026-12-21 |
 
 ## 8. Hypotheses
