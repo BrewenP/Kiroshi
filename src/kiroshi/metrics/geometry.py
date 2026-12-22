@@ -9,7 +9,7 @@ EVAL_CROP = 224
 
 
 def to_eval_geometry(
-    maps: np.ndarray, masks: np.ndarray, crop: bool = True
+    maps: np.ndarray, masks: np.ndarray, crop: bool = False
 ) -> tuple[np.ndarray, np.ndarray]:
     if maps.ndim != 3 or masks.ndim != 3:
         raise ValueError(f"Expected [N, H, W] arrays, got {maps.shape} and {masks.shape}")

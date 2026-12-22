@@ -20,7 +20,7 @@ class DataConfig:
     name: str = MISSING
     categories: list[str] = MISSING
     image_size: int = 256
-    crop_size: int | None = 224
+    crop_size: int | None = None
     batch_size: int = 32
     num_workers: int = 0
     fraction: float = 1.0
