@@ -11,3 +11,4 @@ All notable changes to this project are listed here. Versions follow the work pa
 - MVTec AD and DTD download with SHA-256 verification.
 - Deterministic splits with the sealed test guard.
 - Typed Hydra configs, MLflow tracking, step manifests, Kaggle launcher and dummy experiment.
+- Common evaluation geometry for anomaly maps and masks.

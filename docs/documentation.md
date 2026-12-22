@@ -115,6 +115,7 @@ Package `kiroshi`, under `src/kiroshi/`. Scripts in `scripts/` only parse the Hy
 | `data.splits` | Deterministic split of a category into `train`, `val`, `pool`, `test`, and CSV input/output. | `make_splits`, `write_splits`, `read_splits`, `stable_hash` |
 | `data.mvtec` | Loading a split with the sealed test guard, and the PyTorch dataset. | `load_split`, `MVTecDataset`, `SealedTestError` |
 | `data.transforms` | Image and mask to tensor: resize, center crop, ImageNet normalization, mask binarization. | `image_to_tensor`, `mask_to_tensor`, `empty_mask` |
+| `metrics.geometry` | Brings anomaly maps and masks `[N, H, W]` to the common evaluation geometry: 256x256 (bilinear for maps, nearest for masks), then a 224x224 center crop. 224x224 arrays are treated as already cropped and left as they are. `crop=False` keeps 256x256 and rejects 224x224 arrays. Masks come out boolean. | `to_eval_geometry`, `EVAL_SIZE`, `EVAL_CROP` |
 | `pipeline` | Step manifests, input fingerprints, skip and resume logic (section 6). | `fingerprint`, `write_manifest`, `should_skip_step`, `pending` |
 | `tracking` | MLflow run with the project tags, resolved config and duration (section 6). | `mlflow_run`, `run_tags`, `run_name`, `git_sha` |
 | `experiments.dummy` | WP0 check: a seeded random 64x64 batch and the CUDA status, logged to MLflow with a manifest. | `run_dummy`, `dummy_metrics` |
@@ -184,5 +185,6 @@ Manifests (`kiroshi.pipeline`): each step output folder holds a `_manifest.json`
 | 2026-12-11 | The CI does not build a demo image yet. | `demo/` is written in WP8; the Docker build is added then. | Spec section 9 |
 | 2026-12-21 | MVTec AD archive downloaded in a browser and placed in `data/archives/`. | The server answers HTTP 403 to Python's `urllib`; the script accepts an archive already present and still checks its SHA-256 (identical). DTD downloads normally. | `scripts/download_data.py` run on 2026-12-21 |
 | 2026-12-22 | Masks are resized with `NEAREST_EXACT` instead of `NEAREST`. | `NEAREST` reads the corner of each target pixel instead of its center: a centered square in a 700x700 mask (the size of `metal_nut` images) ended up half a pixel off at 256x256, out of line with the image. | `tests/test_transforms.py`; PyTorch `interpolate` documentation |
+| 2026-12-22 | Any 224x224 array given to `to_eval_geometry` is read as already cropped. | The size is the only information available at that point. A model that outputs 224x224 maps of the whole image must resize them to 256x256 first. | Spec section 5.1 |
 
 ## 8. Hypotheses
