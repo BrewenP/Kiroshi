@@ -6,7 +6,7 @@ import pandas as pd
 from omegaconf import DictConfig
 from PIL import Image
 
-from kiroshi.data.categories import NON_GENERATABLE_DEFECTS
+from kiroshi.data.categories import CORE_CATEGORIES, NON_GENERATABLE_DEFECTS
 from kiroshi.data.mvtec import SEALED_SPLIT, load_split
 from kiroshi.data.transforms import empty_mask, mask_to_tensor
 from kiroshi.evaluation.score import scores_root
@@ -28,15 +28,18 @@ OPERATING_METRICS = ("escape_rate", "false_reject_rate", "recall", "precision")
 
 
 def run_evaluation(cfg: DictConfig) -> Path:
-    # Without the sealed test, the good images of `val` stand in for its good images.
-    eval_splits = [SEALED_SPLIT] if SEALED_SPLIT in cfg.split else ["val", "pool"]
     root = scores_root(cfg)
-    run_dirs = sorted(path.parent for path in root.glob("*/val"))
+    run_dirs = {
+        run_dir: category
+        for run_dir in sorted(path.parent for path in root.glob("*/val"))
+        if (category := _run_config(run_dir, {"val"})["data"]["name"]) in cfg.data.categories
+    }
     if not run_dirs:
         raise FileNotFoundError(f"No scores of the val split in {root}: run score.py first")
 
     rows, inputs = [], []
-    for run_dir in run_dirs:
+    for run_dir, category in run_dirs.items():
+        eval_splits = _eval_splits(category, SEALED_SPLIT in cfg.split)
         rows += evaluate_run(cfg, run_dir, eval_splits)
         inputs += [
             run_dir / split / name
@@ -45,12 +48,22 @@ def run_evaluation(cfg: DictConfig) -> Path:
         ]
         logger.info("%s evaluated", run_dir.name)
 
-    output_dir = root.with_name(root.name.replace("scores", "metrics")) / "_".join(eval_splits)
+    eval_name = SEALED_SPLIT if SEALED_SPLIT in cfg.split else "val_pool"
+    output_dir = root.with_name(root.name.replace("scores", "metrics")) / eval_name
     output_dir.mkdir(parents=True, exist_ok=True)
     output = output_dir / METRICS_NAME
     pd.DataFrame(rows).to_csv(output, index=False, lineterminator="\n")
     write_manifest(output_dir, cfg, fingerprint(inputs))
     return output
+
+
+def _eval_splits(category: str, with_test: bool) -> list[str]:
+    if not with_test:
+        # The good images of `val` stand in for those of the test.
+        return ["val", "pool"]
+    # `pool` is kept apart for the generators of the core categories only: elsewhere,
+    # `pool` and `test` together are the official test of MVTec AD.
+    return [SEALED_SPLIT] if category in CORE_CATEGORIES else ["pool", SEALED_SPLIT]
 
 
 def evaluate_run(cfg: DictConfig, run_dir: Path, eval_splits: list[str]) -> list[dict]:

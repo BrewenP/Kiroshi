@@ -1,0 +1,8 @@
+defaults:
+  - experiment_schema
+  - _self_
+
+name: part1
+method: ${model.name}
+wp: wp2
+mlflow_experiment: kiroshi-part1

@@ -22,6 +22,7 @@ class PatchCore:
         sigma: float = 4.0,
         reweight: bool = True,
         seed: int = 0,
+        device: str = "cpu",
     ) -> None:
         self.settings = {
             "backbone": backbone,
@@ -32,7 +33,7 @@ class PatchCore:
             "reweight": reweight,
             "seed": seed,
         }
-        self.extractor = FeatureExtractor(backbone, pretrained)
+        self.extractor = FeatureExtractor(backbone, pretrained, device)
         self.coreset_ratio = coreset_ratio
         self.n_neighbors = n_neighbors
         self.sigma = sigma
@@ -63,13 +64,13 @@ class PatchCore:
         return scores, self._to_maps(grid, images.shape[-2:])
 
     def save(self, path: Path) -> None:
-        torch.save({"settings": self.settings, "bank": self.bank}, path)
+        torch.save({"settings": self.settings, "bank": self.bank.cpu()}, path)
 
     @classmethod
-    def load(cls, path: Path) -> "PatchCore":
+    def load(cls, path: Path, device: str = "cpu") -> "PatchCore":
         checkpoint = torch.load(path, weights_only=True)
-        model = cls(**checkpoint["settings"])
-        model.bank = checkpoint["bank"]
+        model = cls(**checkpoint["settings"], device=device)
+        model.bank = checkpoint["bank"].to(device)
         return model
 
     def _nearest(self, patches: Tensor) -> tuple[Tensor, Tensor]:

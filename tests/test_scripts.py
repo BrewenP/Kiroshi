@@ -63,3 +63,29 @@ def test_score_then_evaluate_scripts(
         result = run_script(name, *overrides, env=base_env())
         assert result.returncode == 0, result.stderr
     assert (tmp_path / "outputs" / "metrics" / "val_pool" / "metrics.csv").is_file()
+
+
+def test_part1_then_evaluate_scripts(
+    fake_mvtec: Path, fake_splits_dir: Path, tmp_path: Path
+) -> None:
+    common = [
+        "data=bottle",
+        "data.image_size=64",
+        "split=[val,pool,test]",
+        "tracking=offline",
+        f"paths.mvtec_root={fake_mvtec}",
+        f"paths.splits_dir={fake_splits_dir}",
+        f"paths.output_dir={tmp_path / 'outputs'}",
+    ]
+    small = ["model.params.backbone=resnet18", "model.params.pretrained=false"]
+    steps = [
+        ("train.py", ["experiment=part1", "model=patchcore", *small]),
+        ("train.py", ["experiment=part1", "model=patchcore_raw", *small]),
+        ("evaluate.py", []),
+    ]
+    for name, overrides in steps:
+        result = run_script(name, *overrides, *common, env=base_env())
+        assert result.returncode == 0, result.stderr
+    metrics = (tmp_path / "outputs" / "metrics" / "test" / "metrics.csv").read_text()
+    assert "patchcore," in metrics
+    assert "patchcore_raw," in metrics

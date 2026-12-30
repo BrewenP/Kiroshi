@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from hydra.core.config_store import ConfigStore
-from omegaconf import MISSING
+from omegaconf import MISSING, DictConfig, OmegaConf
 
 
 @dataclass
@@ -30,7 +30,22 @@ class DataConfig:
 class ModelConfig:
     name: str = MISSING
     checkpoint: str | None = None
-    params: dict[str, Any] = field(default_factory=dict)
+    params: Any = field(default_factory=dict)
+
+
+@dataclass
+class PatchCoreParams:
+    backbone: str = "wide_resnet50_2.racm_in1k"
+    pretrained: bool = True
+    coreset_ratio: float = 0.1
+    n_neighbors: int = 9
+    sigma: float = 4.0
+    reweight: bool = True
+
+
+@dataclass
+class PatchCoreConfig(ModelConfig):
+    params: PatchCoreParams = field(default_factory=PatchCoreParams)
 
 
 @dataclass
@@ -65,6 +80,7 @@ def register_configs() -> None:
     store.store(group="paths", name="paths_schema", node=PathsConfig)
     store.store(group="data", name="data_schema", node=DataConfig)
     store.store(group="model", name="model_schema", node=ModelConfig)
+    store.store(group="model", name="patchcore_schema", node=PatchCoreConfig)
     store.store(group="experiment", name="experiment_schema", node=ExperimentConfig)
     store.store(group="tracking", name="tracking_schema", node=TrackingConfig)
 
@@ -74,3 +90,10 @@ DEBUG_FRACTION = 0.01
 
 def data_fraction(cfg: Any) -> float:
     return DEBUG_FRACTION if cfg.debug else cfg.data.fraction
+
+
+def category_config(cfg: DictConfig, category: str, *splits: str) -> DictConfig:
+    overrides = {"data": {"name": category, "categories": [category]}, "split": list(splits)}
+    merged = OmegaConf.merge(cfg, overrides)
+    assert isinstance(merged, DictConfig)
+    return merged

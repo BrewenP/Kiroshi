@@ -6,14 +6,15 @@ import mlflow
 import numpy as np
 import pandas as pd
 import torch
-from omegaconf import DictConfig, OmegaConf
+from omegaconf import DictConfig
 from torch.utils.data import DataLoader
 
-from kiroshi.config import data_fraction
-from kiroshi.data.mvtec import MVTecDataset, load_split
+from kiroshi.config import category_config, data_fraction
+from kiroshi.data.mvtec import MVTecDataset, load_split, take_fraction
 from kiroshi.evaluation.protocol import AnomalyModel
 from kiroshi.evaluation.random_model import RandomModel
 from kiroshi.evaluation.scores import write_scores
+from kiroshi.patchcore.training import load_patchcore
 from kiroshi.pipeline import MANIFEST_NAME, fingerprint, should_skip_step, write_manifest
 from kiroshi.tracking import mlflow_run, run_name
 
@@ -21,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 MODELS: dict[str, Callable[[DictConfig], AnomalyModel]] = {
     "dummy": lambda cfg: RandomModel(cfg.seed),
+    "patchcore": load_patchcore,
+    "patchcore_raw": load_patchcore,
 }
 
 
@@ -31,12 +34,9 @@ def scores_root(cfg: DictConfig) -> Path:
 def run_scoring(cfg: DictConfig) -> list[Path]:
     if cfg.model.name not in MODELS:
         raise ValueError(f"Unknown model '{cfg.model.name}', expected one of {sorted(MODELS)}")
-    # Load every split first, so a sealed test stops the step before any computation.
-    frames = {
-        (category, split): load_split(category, [split], Path(cfg.paths.splits_dir))
-        for category in cfg.data.categories
-        for split in cfg.split
-    }
+    if cfg.model.checkpoint is not None and len(cfg.data.categories) > 1:
+        raise ValueError("model.checkpoint is a single file: score one category at a time")
+    frames = load_frames(cfg)
     written = []
     for category in cfg.data.categories:
         category_frames = {split: frames[category, split] for split in cfg.split}
@@ -44,12 +44,21 @@ def run_scoring(cfg: DictConfig) -> list[Path]:
     return written
 
 
+def load_frames(cfg: DictConfig) -> dict[tuple[str, str], pd.DataFrame]:
+    """Load every split of every category, so a sealed test stops a step before it computes."""
+    return {
+        (category, split): load_split(category, [split], Path(cfg.paths.splits_dir))
+        for category in cfg.data.categories
+        for split in cfg.split
+    }
+
+
 def _score_category(cfg: DictConfig, category: str, frames: dict[str, pd.DataFrame]) -> list[Path]:
     name = run_name(cfg.experiment.method, category, cfg.seed)
     todo = {}
     for split, frame in frames.items():
-        frame = _take_fraction(frame, data_fraction(cfg))
-        step_cfg = _step_config(cfg, category, split)
+        frame = take_fraction(frame, data_fraction(cfg))
+        step_cfg = category_config(cfg, category, split)
         inputs = _inputs_fingerprint(cfg, frame)
         output_dir = scores_root(cfg) / name / split
         if not should_skip_step(output_dir, step_cfg, inputs):
@@ -77,7 +86,7 @@ def _score_category(cfg: DictConfig, category: str, frames: dict[str, pd.DataFra
         written.append(output_dir)
 
     if cfg.tracking.enabled:
-        category_cfg = _step_config(cfg, category, *todo)
+        category_cfg = category_config(cfg, category, *todo)
         with mlflow_run(category_cfg, cfg.experiment.mlflow_experiment, name):
             for output_dir in written:
                 mlflow.log_artifacts(str(output_dir), artifact_path=f"scores/{output_dir.name}")
@@ -98,22 +107,9 @@ def score_images(model: AnomalyModel, loader: DataLoader) -> tuple[pd.DataFrame,
     return pd.DataFrame(columns), np.concatenate(maps)
 
 
-def _step_config(cfg: DictConfig, category: str, *splits: str) -> DictConfig:
-    overrides = {"data": {"name": category, "categories": [category]}, "split": list(splits)}
-    merged = OmegaConf.merge(cfg, overrides)
-    assert isinstance(merged, DictConfig)
-    return merged
-
-
 def _inputs_fingerprint(cfg: DictConfig, frame: pd.DataFrame) -> str:
     root = Path(cfg.paths.mvtec_root)
     images = fingerprint(root / path for path in frame["image_path"])
     if cfg.model.checkpoint is None:
         return images
     return images + fingerprint([Path(cfg.model.checkpoint)], content=True)
-
-
-def _take_fraction(frame: pd.DataFrame, fraction: float) -> pd.DataFrame:
-    count = max(1, round(fraction * len(frame)))
-    rows = np.linspace(0, len(frame) - 1, count).round().astype(int)
-    return frame.iloc[rows].reset_index(drop=True)

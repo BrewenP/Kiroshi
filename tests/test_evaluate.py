@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pandas as pd
 import pytest
 
@@ -26,18 +24,31 @@ def test_flip_scope_is_for_metal_nut_only() -> None:
     assert list(scopes("screw", scores)) == ["all", "thread_top"]
 
 
-def test_perfect_model_on_the_unsealed_test(make_cfg, monkeypatch, fake_mvtec: Path) -> None:
+@pytest.mark.parametrize(
+    ("category", "eval_set", "n_good", "n_defective"),
+    # `pool` belongs to the official test, except for the core categories.
+    [("bottle", "pool+test", 3, 6), ("metal_nut", "test", 22, 64)],
+)
+def test_perfect_model_on_the_unsealed_test(
+    make_cfg, monkeypatch, category: str, eval_set: str, n_good: int, n_defective: int
+) -> None:
     monkeypatch.setenv(UNSEAL_ENV_VAR, "1")
-    cfg = make_cfg("split=[val,test]", "data.name=bottle", "data.categories=[bottle]")
-    val_dir, test_dir = score.run_scoring(cfg)
-    for folder in (val_dir, test_dir):
+    cfg = make_cfg("split=[val,pool,test]", f"data={category}")
+    for folder in score.run_scoring(cfg):
         scores = pd.read_csv(folder / SCORES_NAME)
         scores["score"] = scores["label"].astype(float)
         scores.to_csv(folder / SCORES_NAME, index=False)
     row = pd.read_csv(run_evaluation(cfg)).iloc[0]
-    assert row["eval_set"] == "test"
-    assert (row["n_good"], row["n_defective"]) == (3, 4)
+    assert row["eval_set"] == eval_set
+    assert (row["n_good"], row["n_defective"]) == (n_good, n_defective)
     assert row["image_auroc"] == row["image_auroc_low"] == 1
+
+
+def test_only_the_requested_categories_are_evaluated(make_cfg) -> None:
+    score.run_scoring(make_cfg())
+    score.run_scoring(make_cfg("data=bottle"))
+    metrics = pd.read_csv(run_evaluation(make_cfg("data=bottle")))
+    assert set(metrics["category"]) == {"bottle"}
 
 
 def test_evaluation_needs_finished_scores(make_cfg) -> None:

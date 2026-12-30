@@ -1,0 +1,6 @@
+defaults:
+  - data_schema
+  - _self_
+
+name: bottle
+categories: [bottle]

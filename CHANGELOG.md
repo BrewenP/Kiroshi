@@ -14,7 +14,9 @@ All notable changes to this project are listed here. Versions follow the work pa
 - Common evaluation geometry for anomaly maps and masks.
 - Metrics: image and pixel AUROC, pixel AP, AUPRO checked against anomalib, operating point, bootstrap intervals and paired differences.
 - Common score format, `score.py` and `evaluate.py`.
+- PatchCore (extractor, coreset, model) and `train.py experiment=part1`.
 
 ### Changed
 
 - Images are no longer center-cropped to 224x224: the crop removed 13 % of the defect pixels of one `screw` defect type.
+- `evaluate.py` measures the categories without a sealed test on their whole official test, and only the categories asked for.

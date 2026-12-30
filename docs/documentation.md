@@ -109,12 +109,16 @@ Package `kiroshi`, under `src/kiroshi/`. Scripts in `scripts/` only parse the Hy
 | Module | Role | Main entries |
 | --- | --- | --- |
 | `cli` | Shared setup of every script: loads `.env` and registers the config schemas before `@hydra.main` runs. | `prepare`, `CONFIG_PATH`, `CONFIG_NAME` |
-| `config` | Dataclass schemas of every config group, registered in Hydra's `ConfigStore`. | `KiroshiConfig`, `PathsConfig`, `DataConfig`, `ModelConfig`, `ExperimentConfig`, `TrackingConfig`, `register_configs`, `data_fraction` |
+| `config` | Dataclass schemas of every config group, registered in Hydra's `ConfigStore`. | `KiroshiConfig`, `PathsConfig`, `DataConfig`, `ModelConfig`, `PatchCoreConfig`, `ExperimentConfig`, `TrackingConfig`, `register_configs`, `data_fraction`, `category_config` |
 | `data.categories` | The 15 MVTec AD categories, the two core ones, the non-generatable defect types and the expected counts. | `ALL_CATEGORIES`, `CORE_CATEGORIES`, `NON_GENERATABLE_DEFECTS`, `EXPECTED_COUNTS` |
 | `data.download` | Archive download, SHA-256 check, extraction, tree verification and per-file checksums (section 3). | `fetch_archive`, `extract_archive`, `verify_mvtec`, `write_tree_checksums`, `verify_tree_checksums`, `counts_markdown`, `DataIntegrityError` |
 | `data.splits` | Deterministic split of a category into `train`, `val`, `pool`, `test`, and CSV input/output. | `make_splits`, `write_splits`, `read_splits`, `stable_hash` |
-| `data.mvtec` | Loading a split with the sealed test guard, and the PyTorch dataset. | `load_split`, `MVTecDataset`, `SealedTestError` |
+| `data.mvtec` | Loading a split with the sealed test guard, and the PyTorch dataset. | `load_split`, `take_fraction`, `MVTecDataset`, `SealedTestError` |
 | `data.transforms` | Image and mask to tensor: resize, center crop, ImageNet normalization, mask binarization. | `image_to_tensor`, `mask_to_tensor`, `empty_mask` |
+| `features.extractor` | Frozen timm backbone: layers 2 and 3, 3x3 average, layer 3 resized to the grid of layer 2, concatenated (1,536 channels, 32x32 cells for a 256x256 image). `to_patches` turns the maps into one vector per cell. | `FeatureExtractor`, `to_patches` |
+| `patchcore.coreset` | Greedy k-center selection of the vectors to keep, on a random projection to 128 dimensions. Returns indices, so the bank keeps the full vectors. | `greedy_coreset` |
+| `patchcore.model` | PatchCore: memory bank, image scores with optional reweighting, anomaly maps, save and load. | `PatchCore` |
+| `patchcore.training` | Fills and saves the bank of one category, and loads it for scoring. | `train_patchcore`, `load_patchcore`, `checkpoint_path` |
 | `metrics.geometry` | Brings anomaly maps and masks `[N, H, W]` to 256x256 (bilinear for maps, nearest for masks), so that every method is measured on the same pixels. `crop=True` adds a 224x224 center crop; without it, 224x224 arrays are rejected because their border is lost. Masks come out boolean. | `to_eval_geometry`, `EVAL_SIZE`, `EVAL_CROP` |
 | `metrics.binary_inputs` | Checks scores and labels and rescales scores to [0, 1] before torchmetrics. | `to_binary_inputs` |
 | `metrics.auroc` | AUROC per image and per pixel. | `image_auroc`, `pixel_auroc` |
@@ -131,8 +135,16 @@ Package `kiroshi`, under `src/kiroshi/`. Scripts in `scripts/` only parse the Hy
 | `pipeline` | Step manifests, input fingerprints, skip and resume logic (section 6). | `fingerprint`, `write_manifest`, `should_skip_step`, `pending` |
 | `tracking` | MLflow run with the project tags, resolved config and duration (section 6). | `mlflow_run`, `run_tags`, `run_name`, `git_sha` |
 | `experiments.dummy` | WP0 check: a seeded random 64x64 batch and the CUDA status, logged to MLflow with a manifest. | `run_dummy`, `dummy_metrics` |
+| `experiments.part1` | Part 1: one memory bank per category, then scoring of the requested splits. | `run_part1` |
 | `utils.io` | Chunked SHA-256 of a file, JSON read and write. | `sha256_file`, `read_json`, `write_json` |
 | `utils.seed` | Seeds Python, NumPy and PyTorch, optionally with deterministic kernels. | `seed_everything` |
+
+### PatchCore
+
+1. `fit` describes every cell of every good training image with a 1,536-number vector and keeps 10 % of them (coreset). Nothing is trained: the backbone stays frozen.
+2. `predict` measures, for each cell of a new image, the distance to the nearest vector of the bank. The image score is the largest one, multiplied by the weight of equation 7 of the paper when `reweight` is on. The map is the 32x32 grid of distances resized to the image (nearest) and smoothed (Gaussian, sigma 4).
+
+With the same bank, scores and maps match anomalib 2.9.0 within 1e-4 (two `metal_nut` images, checked on 2026-12-30). Only the choice of the bank differs, because the coreset starts at random.
 
 ### Metrics
 
@@ -161,9 +173,9 @@ All entry points are Hydra applications using `configs/config.yaml`. Every confi
 | Group | Options | Schema |
 | --- | --- | --- |
 | `paths` | `local`, `kaggle` | `PathsConfig` |
-| `data` | `metal_nut`, `screw`, `mvtec_all` | `DataConfig` |
-| `model` | `dummy` | `ModelConfig` |
-| `experiment` | `dummy` | `ExperimentConfig` |
+| `data` | `metal_nut`, `screw`, `bottle`, `mvtec_all`, `mvtec_unsealed` (the 13 categories without a sealed test) | `DataConfig` |
+| `model` | `dummy`, `patchcore`, `patchcore_raw` (same bank, no reweighting) | `ModelConfig`, `PatchCoreConfig` |
+| `experiment` | `dummy`, `part1` | `ExperimentConfig` |
 | `tracking` | `dagshub`, `offline` | `TrackingConfig` |
 
 Top-level keys: `split` (splits to score or evaluate, default `[val, pool]`), `seed` (default 0) and `debug`. `model.checkpoint` is the path of a trained model, when the model needs one. `debug=true` restricts a step to 1 % of its data (`kiroshi.config.data_fraction`); every long job is preceded by such a pass. Hydra writes each run's resolved config and log to `outputs/runs/<experiment>/<timestamp>/`. Logging goes through Python's `logging`, configured by Hydra; scripts do not use `print`.
@@ -174,13 +186,17 @@ Top-level keys: `split` (splits to score or evaluate, default `[val, pool]`), `s
 | Splits | `uv run python scripts/make_splits.py paths=local` | `make splits` |
 | Dummy run | `uv run python scripts/train.py experiment=dummy data=screw` | `make dummy` |
 | Defect pixels lost to a center crop | `uv run python scripts/measure_crop_loss.py paths=local` | `make crop-loss` |
+| PatchCore, one category | `uv run python scripts/train.py experiment=part1 model=patchcore data=bottle "split=[val,pool,test]"` | `make part1 ARGS="..."` |
+| PatchCore, both variants | `uv run python scripts/train.py --multirun experiment=part1 model=patchcore,patchcore_raw data=mvtec_unsealed "split=[val,pool,test]"` | |
 | Scoring | `uv run python scripts/score.py data=screw "split=[val,pool]"` | `make score ARGS="..."` |
 | Evaluation | `uv run python scripts/evaluate.py "split=[val,pool]"` | `make evaluate ARGS="..."` |
 
-`score.py` writes one folder per split. It loads every requested split before the model, so asking for the sealed test stops the step at once. `evaluate.py` evaluates every run found in the scores folder:
+`score.py` writes one folder per split. It loads every requested split before the model, so asking for the sealed test stops the step at once. `train.py experiment=part1` fills the bank of each category, saves it, then scores the requested splits. The bank is reused as long as the training images, the seed and the parameters that shape it (backbone, coreset ratio, image size) do not change, so both variants share it.
+
+`evaluate.py` evaluates the runs of the requested categories (`data`, all by default) found in the scores folder:
 
 - with `split=[val,pool]`, on the good images of `val` and the defects of `pool`. This is for development: the threshold comes from the same good images, so the false reject rate is optimistic;
-- with `split=[val,test]`, on `test` only, with the threshold from `val`. It needs `KIROSHI_UNSEAL_TEST=1`.
+- with `test` in `split`, on `test` for `metal_nut` and `screw` (it needs `KIROSHI_UNSEAL_TEST=1`), and on `pool` and `test` together for the other categories, which is the official test of MVTec AD. The threshold comes from `val`.
 
 Quality targets: `make lint`, `make format`, `make typecheck`, `make test`, `make check`.
 
@@ -207,6 +223,8 @@ Scores, one folder per run and split, `outputs/scores/<method>_<category>_s<seed
 | `_manifest.json` | written last: a folder without it is unfinished, and `evaluate.py` refuses it |
 
 `evaluate.py` writes `outputs/metrics/<val_pool or test>/metrics.csv`: one row per method, category, seed and scope, with `<metric>`, `<metric>_low` and `<metric>_high`. Scopes are `all`, each defect type (with all good images) and, for `metal_nut`, `all_but_flip`.
+
+Models, `outputs/models/patchcore_<category>_s<seed>/` (`outputs/models_debug/` with `debug=true`): `model.pt` holds the settings and the bank, not the backbone weights, which are public. `_manifest.json` works as for the scores.
 
 | Artifact | Location |
 | --- | --- |
@@ -241,6 +259,9 @@ Scores, one folder per run and split, `outputs/scores/<method>_<category>_s<seed
 | 2026-12-22 | No difference of definition found between our AUPRO and anomalib 2.9.0. | Both use 8-connected regions, the pooled normal pixels, linear interpolation at the limit and division by it. anomalib uses every distinct score as a threshold. | anomalib 2.9.0 `metrics/aupro.py` |
 | 2026-12-22 | `skimage.measure.label` for connected regions, instead of `scipy.ndimage.label`. | Same result; scikit-image is already a declared dependency, scipy is not. | `pyproject.toml` |
 | 2026-12-22 | Intervals of the pixel metrics are computed from per-image counts. | Recomputing them from millions of pixels 1,000 times would take about an hour per method. The approximation is below 1e-3 in the tests for AUROC and AUPRO, 2e-3 for AP; the reported AUROC and AP values themselves are exact. | `tests/test_average_precision.py`, `tests/test_auroc.py` |
+| 2026-12-28 | PatchCore follows anomalib 2.9.0 where it differs from the original code: 1,536 dimensions without reduction, `racm_in1k` weights, nearest-neighbour resizing of the maps, reweighting with 9 neighbours. | Results can then be compared number by number, a much stricter check than a gap in AUROC. The random projection stays dense with 128 dimensions, as in the original code: it is random in both. | anomalib 2.9.0 `patchcore/torch_model.py`; [original code](https://github.com/amazon-science/patchcore-inspection) |
+| 2026-12-30 | `patchcore` and `patchcore_raw` are two methods sharing one bank. | Reweighting only changes the image score. Building the bank once halves the cost, and two names keep both sets of scores. | `tests/test_part1.py` |
+| 2026-12-30 | Outside the core categories, `pool` and `test` are evaluated together. | `pool` was cut out of the official test for the generators, which only use the core categories. Without it, `bottle` would lose 20 of its 83 images and could not be compared with published results. | `splits/bottle.csv` |
 
 ### Design rationale
 
@@ -249,6 +270,7 @@ Choices inherited from the project plan, with the alternatives that were conside
 | Choice | Alternatives | Why | Known limits |
 | --- | --- | --- | --- |
 | PatchCore for part 1 | PaDiM, DRAEM, EfficientAD, AnomalyDINO, Dinomaly | No training loop, small enough to reimplement, can be checked against anomalib. [99.0 image AUROC](https://ar5iv.labs.arxiv.org/html/2106.08265) on MVTec AD with a 10 % coreset. | No longer the strongest method: 94.7 against 98.9 for [Dinomaly](https://arxiv.org/html/2405.14325v5) on VisA. Slower than [EfficientAD](https://arxiv.org/pdf/2303.14535v3). Beating PatchCore does not mean beating every unsupervised method. |
+| WideResNet-50, layers 2 and 3, for PatchCore | ResNet-18, ResNet-101, DINOv2 | The backbone of the paper and of anomalib, so both remain comparable. Layer 2 sees small details, layer 3 wider shapes. | Features learned on everyday photos, not on industrial parts. |
 | MVTec AD | [VisA](https://github.com/amazon-science/spot-diff), [MVTec AD 2](https://www.mvtec.com/company/research/datasets/mvtec-ad-2) | Defects sorted by type with pixel masks, and published results for both parts of the project. | [Close to saturation](https://arxiv.org/abs/2503.21622v1); non-commercial license. |
 | `metal_nut` and `screw` | Any other pair | Published pixel results point in opposite directions: a U-Net trained on diffusion defects beats DRAEM on `metal_nut` (AP 98.7 against 91.6) and loses on `screw` (51.8 against 72.9) ([AnomalyDiffusion, table 5](https://arxiv.org/pdf/2312.05767)). | PatchCore already reaches [100 image AUROC on `metal_nut`](https://openaccess.thecvf.com/content/CVPR2022/supplemental/Roth_Towards_Total_Recall_CVPR_2022_supplemental.pdf), so that metric cannot rank methods there. |
 | One third of each defect type in `pool`, random draw | First third by file number | Same proportions as [AnomalyDiffusion](https://arxiv.org/pdf/2312.05767); a random draw avoids an ordering bias. | Not the same images as published work, so results are not directly comparable. A single draw: its variance is not measured. |

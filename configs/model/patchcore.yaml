@@ -1,0 +1,5 @@
+defaults:
+  - patchcore_schema
+  - _self_
+
+name: patchcore

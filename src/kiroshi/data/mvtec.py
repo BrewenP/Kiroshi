@@ -2,6 +2,7 @@ import os
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import torch
 from PIL import Image
@@ -45,6 +46,12 @@ def load_split(
     df = read_splits((splits_dir or default_splits_dir()) / f"{category}.csv")
     selected = df.loc[df["split"].isin(list(splits))]
     return pd.DataFrame(selected).reset_index(drop=True)
+
+
+def take_fraction(frame: pd.DataFrame, fraction: float) -> pd.DataFrame:
+    count = max(1, round(fraction * len(frame)))
+    rows = np.linspace(0, len(frame) - 1, count).round().astype(int)
+    return frame.iloc[rows].reset_index(drop=True)
 
 
 class MVTecDataset(Dataset):

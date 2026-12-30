@@ -8,6 +8,7 @@ from omegaconf import DictConfig
 
 from kiroshi.cli import CONFIG_NAME, CONFIG_PATH, prepare
 from kiroshi.experiments.dummy import run_dummy
+from kiroshi.experiments.part1 import run_part1
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +16,7 @@ prepare()
 
 EXPERIMENTS: dict[str, Callable[[DictConfig, Path], object]] = {
     "dummy": run_dummy,
+    "part1": run_part1,
 }
 
 
