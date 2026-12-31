@@ -27,6 +27,7 @@ core = [
     "torchmetrics>=1.8.2",
     "mlflow-skinny>=3.0",
     "scikit-image>=0.25",
+    "huggingface-hub>=1.0",
 ]
 gen = [
     "diffusers>=0.35",

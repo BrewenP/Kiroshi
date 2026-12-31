@@ -45,13 +45,12 @@ Environment variables are read from a `.env` file at the repository root (ignore
 | Variable | Role |
 | --- | --- |
 | `MVTEC_ROOT`, `DTD_ROOT` | Dataset locations; default to `data/raw/mvtec_ad` and `data/raw/dtd`. Leave them unset rather than empty: an empty value points to the repository root |
-| `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD` | DagsHub MLflow server and credentials |
-| `HF_TOKEN` | Hugging Face Hub token (LoRA weights) |
+| `HF_TOKEN` | Hugging Face token with write access to the private repository `kiroshi-results` (later also the LoRA weights) |
 | `KIROSHI_UNSEAL_TEST` | Set to `1` only for the final evaluation (section 3) |
 | `KIROSHI_SPLITS_DIR` | Optional override of the `splits/` folder |
 | `KIROSHI_GIT_SHA` | Optional override of the commit hash logged to MLflow, when `git` is not available |
 
-On Kaggle, the three `MLFLOW_*` values are stored as Kaggle secrets and loaded by `notebooks/kaggle_launcher.ipynb`. Without them, MLflow writes its runs to the folder `/kaggle/working/mlruns`, and the last cell packs it with the results into `results.tar.gz`. The launcher finds the folder of the attached MVTec AD Dataset and sets `MVTEC_ROOT`, clones the repository at a given commit into `/kaggle/temp`, runs `uv sync --locked --extra core --extra baselines`, prints the GPU, driver and CUDA status, then runs one Hydra command. Settings: accelerator GPU T4 x2, internet on.
+On Kaggle, `notebooks/kaggle_launcher.ipynb` finds the folder of the attached MVTec AD Dataset and sets `MVTEC_ROOT`, clones the repository at a given commit into `/kaggle/temp`, runs `uv sync --locked --extra core --extra baselines`, prints the GPU, driver and CUDA status, then runs one Hydra command. The last cell packs the results and the MLflow runs, without the models, into `/kaggle/working/results.tar.gz`. If the Kaggle secret `HF_TOKEN` exists, it also sends everything to Hugging Face (section 6). Settings: accelerator GPU T4 x2, internet on.
 
 ## 3. Data
 
@@ -136,6 +135,7 @@ Package `kiroshi`, under `src/kiroshi/`. Scripts in `scripts/` only parse the Hy
 | `evaluation.evaluate` | Evaluation step, on CPU: scores in, metrics with intervals out. | `run_evaluation`, `evaluate_scope`, `scopes` |
 | `pipeline` | Step manifests, input fingerprints, skip and resume logic (section 6). | `fingerprint`, `write_manifest`, `should_skip_step`, `pending` |
 | `tracking` | MLflow run with the project tags, resolved config and duration (section 6). | `mlflow_run`, `run_tags`, `run_name`, `git_sha` |
+| `hub` | Sends models, scores, metrics and MLflow runs to a private Hugging Face repository (section 6). | `upload_outputs` |
 | `experiments.dummy` | WP0 check: a seeded random 64x64 batch and the CUDA status, logged to MLflow with a manifest. | `run_dummy`, `dummy_metrics` |
 | `experiments.part1` | Part 1: one memory bank per category, then scoring of the requested splits. | `run_part1` |
 | `utils.io` | Chunked SHA-256 of a file, JSON read and write. | `sha256_file`, `read_json`, `write_json` |
@@ -185,7 +185,7 @@ All entry points are Hydra applications using `configs/config.yaml`. Every confi
 | `data` | `metal_nut`, `screw`, `bottle`, `mvtec_all`, `mvtec_unsealed` (the 13 categories without a sealed test) | `DataConfig` |
 | `model` | `dummy`, `patchcore`, `patchcore_raw` (same bank, no reweighting), `anomalib_patchcore` | `ModelConfig`, `PatchCoreConfig`, `AnomalibPatchcoreConfig` |
 | `experiment` | `dummy`, `part1` | `ExperimentConfig` |
-| `tracking` | `dagshub`, `offline` | `TrackingConfig` |
+| `tracking` | `mlflow`, `offline` | `TrackingConfig` |
 
 Top-level keys: `split` (splits to score or evaluate, default `[val, pool]`), `seed` (default 0) and `debug`. `model.checkpoint` is the path of a trained model, when the model needs one. `debug=true` restricts a step to 1 % of its data (`kiroshi.config.data_fraction`); every long job is preceded by such a pass. Hydra writes each run's resolved config and log to `outputs/runs/<experiment>/<timestamp>/`. Logging goes through Python's `logging`, configured by Hydra; scripts do not use `print`.
 
@@ -200,6 +200,7 @@ Top-level keys: `split` (splits to score or evaluate, default `[val, pool]`), `s
 | PatchCore of anomalib (needs `--extra baselines`) | `uv run python scripts/train.py experiment=part1 model=anomalib_patchcore data=bottle "split=[val,pool,test]"` | |
 | Scoring | `uv run python scripts/score.py data=screw "split=[val,pool]"` | `make score ARGS="..."` |
 | Evaluation | `uv run python scripts/evaluate.py "split=[val,pool]"` | `make evaluate ARGS="..."` |
+| Upload to Hugging Face | `uv run python scripts/upload_results.py` | |
 
 `score.py` writes one folder per split. It loads every requested split before the model, so asking for the sealed test stops the step at once. `train.py experiment=part1` fills the bank of each category, saves it, then scores the requested splits. The bank is reused as long as the training images, the seed and the parameters that shape it (backbone, coreset ratio, image size) do not change, so both variants share it.
 
@@ -212,13 +213,24 @@ Quality targets: `make lint`, `make format`, `make typecheck`, `make test`, `mak
 
 ## 6. Tracking and artifacts
 
-`kiroshi.tracking.mlflow_run(cfg, experiment, run_name)` opens an MLflow run on the server given by `MLFLOW_TRACKING_URI` (DagsHub), and:
+`kiroshi.tracking.mlflow_run(cfg, experiment, run_name)` opens an MLflow run in the folder `outputs/mlruns`, and:
 
 - sets the tags `git_sha`, `git_dirty`, `method`, `category`, `seed`, `wp`, `test_unsealed`, `debug`;
 - logs the resolved Hydra config as `config.yaml`;
 - logs `duration_seconds` when the run ends, to follow the Kaggle GPU quota.
 
-With `tracking=dagshub` (the default) and no `MLFLOW_TRACKING_URI`, `mlflow_run` raises `TrackingConfigError` before anything is logged. Use `tracking=offline` to run without MLflow.
+`tracking=mlflow` is the default; `tracking=offline` runs without MLflow. To use a server later, set `tracking.tracking_uri` to its address. An empty address raises `TrackingConfigError` before anything is logged.
+
+The project only installs the MLflow client. To browse the runs, start the full package in a temporary environment, then open `http://127.0.0.1:5000`:
+
+```powershell
+$env:MLFLOW_ALLOW_FILE_STORE = "true"
+uvx mlflow ui --backend-store-uri outputs/mlruns
+```
+
+Runs copied from Kaggle show their tags, metrics and duration, but not their attached files: MLflow stores the absolute path of the machine that wrote them. Each Kaggle session also creates its own experiment, so the same name can appear several times.
+
+`scripts/upload_results.py` sends `models/`, `scores/`, `metrics/` and `mlruns/` from the output folder to `<user>/kiroshi-results` on the Hugging Face Hub, except debug outputs and the second copy of the maps kept by MLflow. The repository is created once by hand, private; the script refuses to send anything to a public one. A file sent again under the same name replaces the current one, and the previous version stays in the history.
 
 Naming: experiments `kiroshi-part1`, `kiroshi-lora`, `kiroshi-generation`, `kiroshi-final` (and `kiroshi-dummy` for the WP0 check); run names `{method}_{category}_s{seed}`, built by `kiroshi.tracking.run_name`.
 
@@ -241,7 +253,8 @@ Models, `outputs/models/patchcore_<category>_s<seed>/` (`outputs/models_debug/` 
 | Splits | `splits/<category>.csv`, in Git |
 | MVTec AD, DTD | `data/raw/`, then private Kaggle Datasets |
 | Run configs and logs | `outputs/runs/`, and MLflow artifacts |
-| Models, scores, figures | MLflow artifacts (DagsHub) |
+| MLflow runs | `outputs/mlruns/`, then Hugging Face |
+| Models, scores, metrics | `outputs/`, then the private Hugging Face repository `kiroshi-results` |
 
 ## 7. Decisions
 
@@ -254,7 +267,7 @@ Models, `outputs/models/patchcore_<category>_s<seed>/` (`outputs/models_debug/` 
 | 2026-12-11 | Each MLflow run logs `duration_seconds`. | Follow the weekly Kaggle GPU quota. | Spec section 12 |
 | 2026-12-11 | Versions `v0.1` after WP2, `v-frozen` before WP6, `v1.0` at publication, with `CHANGELOG.md`. | Ties results to code states. | Spec section 12 |
 | 2026-12-11 | Debug passes use `debug=true` instead of `+debug=true`. | `debug` is a field of the typed root schema, so Hydra rejects the `+` (append) form. | Hydra override grammar |
-| 2026-12-11 | `mlflow-skinny` instead of the full `mlflow` package. | Only the tracking client is needed; the server is DagsHub. | MLflow packaging |
+| 2026-12-11 | `mlflow-skinny` instead of the full `mlflow` package. | Only the client that writes the runs is needed; the viewer is started apart. | MLflow packaging |
 | 2026-12-11 | MVTec AD and DTD archive URLs and SHA-256 taken from anomalib 2.9.0. | Same source as the anomalib baselines; no hand-copied values. | anomalib 2.9.0 `data/datamodules/image/mvtecad.py`, `models/image/draem/lightning_model.py` |
 | 2026-12-11 | Exact counts are checked for `metal_nut` and `screw` only; other categories are checked for structure and masks. | The spec fixes counts for the two core categories only. | Spec section 3.2 |
 | 2026-12-11 | Manifests compare config and inputs, not the commit hash. | A commit that does not change a step should not force a rerun. | Spec section 8.4 |
@@ -273,7 +286,8 @@ Models, `outputs/models/patchcore_<category>_s<seed>/` (`outputs/models_debug/` 
 | 2026-12-30 | `patchcore` and `patchcore_raw` are two methods sharing one bank. | Reweighting only changes the image score. Building the bank once halves the cost, and two names keep both sets of scores. | `tests/test_part1.py` |
 | 2026-12-30 | Outside the core categories, `pool` and `test` are evaluated together. | `pool` was cut out of the official test for the generators, which only use the core categories. Without it, `bottle` would lose 20 of its 83 images and could not be compared with published results. | `splits/bottle.csv` |
 | 2026-12-31 | The Kaggle launcher looks for the MVTec AD folder instead of using a fixed path, and installs outside `/kaggle/working`. | Kaggle mounts a Dataset under `/kaggle/input/<name>` or `/kaggle/input/datasets/<owner>/<name>`. Everything in `/kaggle/working` is saved with the notebook: several GB of packages would be too. | [Example of both paths](https://github.com/nephorion/kaggle-au-cadastre/pull/7) |
-| 2026-12-31 | Without DagsHub secrets, the Kaggle launcher keeps the MLflow runs in a local folder. | DagsHub refused new accounts on that day. The runs keep their settings, commit and duration, and the commands are the same with or without a server. Limit: no shared page to browse the runs. | MLflow file store, enabled by `MLFLOW_ALLOW_FILE_STORE` |
+| 2026-12-31 | MLflow writes to a local folder, instead of the DagsHub server planned at first. | DagsHub refused new accounts and is reported to be closing. A folder depends on no service, and a server can still be set later. Trackio is a pre-release and would mean rewriting the tracking code; an MLflow server on Hugging Face needs a paid plan. Limits: no shared page to browse the runs, and MLflow now recommends a database over a folder, hence `MLFLOW_ALLOW_FILE_STORE`. | [Trackio](https://github.com/gradio-app/trackio); [Spaces](https://huggingface.co/docs/hub/en/spaces-overview) |
+| 2026-12-31 | Models and results are stored in a private Hugging Face repository. | One service and one token for the whole project, since the LoRA weights were already planned there. 100 GB of private storage on a free account. The repository is created by hand so that the token only gives access to this one. | [Storage limits](https://huggingface.co/docs/hub/en/storage-limits) |
 | 2026-12-31 | PaDiM and EfficientAD are not run; of anomalib, only PatchCore is kept, as a check. | The project compares PatchCore with a detector trained on synthetic defects, and neither method takes part. Published figures place PatchCore among them. EfficientAD alone would need 70,000 steps per category and 1.5 GB of extra images. Limit: no ranking against them on our own protocol. | Project owner's decision |
 
 ### Design rationale
@@ -292,7 +306,7 @@ Choices inherited from the project plan, with the alternatives that were conside
 | Diffusion generator (DefectFill) | [AnomalyDiffusion](https://arxiv.org/pdf/2312.05767), [DualAnoDiff](https://arxiv.org/html/2408.13509) | Inpainting keeps the rest of the part unchanged and gives an exact mask; [better than AnomalyDiffusion](https://arxiv.org/html/2503.13985v2) on the 10 objects it reports. | No published figures for `metal_nut` or `screw`; structural defects are a stated weakness; no public code found. It learns from the real defects in `pool`, so M3 is not a zero-defect method. |
 | U-Net detector | [SuperSimpleNet](https://arxiv.org/html/2408.03143v2), transformer segmenters | Same kind of downstream model as AnomalyDiffusion and DefectFill. The study compares defect sources, not detectors. | At 256x256, `screw` images are reduced four times and thin defects may vanish. |
 | Hydra | argparse, hand-written YAML loader | Typed configs, groups and multirun for the 30 final runs. | Steep learning curve; [maintained by its creator](https://hydra.cc/blog/2026/08/13/independent-stewardship/) since August 2026. |
-| MLflow on DagsHub | Weights & Biases, TensorBoard, CSV files | Open source client, so the server can be replaced; [free for public repositories](https://dagshub.com/plans). | Private repositories are limited to 100 experiments. |
+| MLflow in a local folder | Trackio, Weights & Biases, TensorBoard, CSV files | Open source, works offline, and a server can be added by changing one address. | No shared page to browse the runs. |
 | uv | pip-tools, Poetry, conda | One lockfile [valid on Windows and Linux](https://docs.astral.sh/uv/concepts/resolution/). | Young tool; `pyproject.toml` stays standard, so leaving it is easy. |
 | Kaggle | Colab, rented GPU | Free, with a [weekly quota of about 30 hours](https://fastero.com/blog/kaggle-notebooks) that can be planned. | Sessions stop after 12 hours, so long jobs need checkpoints. |
 

@@ -3,4 +3,4 @@ defaults:
   - _self_
 
 enabled: true
-tracking_uri: ${oc.env:MLFLOW_TRACKING_URI,null}
+tracking_uri: ${paths.output_dir}/mlruns

@@ -79,7 +79,7 @@ def test_sealed_test_stops_before_the_bank_is_built(make_cfg, tmp_path: Path, mo
 
 
 def test_runs_are_named_after_the_variant(make_cfg, mlflow_uri: str, tmp_path: Path) -> None:
-    tracking = ("tracking=dagshub", f"tracking.tracking_uri={mlflow_uri}")
+    tracking = ("tracking=mlflow", f"tracking.tracking_uri={mlflow_uri}")
     run_part1(make_cfg(*SMALL, *tracking, "model=patchcore_raw", "split=[val]"), tmp_path)
     names = [path.read_text() for path in (tmp_path / "mlruns").rglob("tags/mlflow.runName")]
     assert names == ["patchcore_raw_bottle_s0"]

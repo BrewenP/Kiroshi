@@ -4,7 +4,7 @@ defaults:
   - data: mvtec_all
   - model: dummy
   - experiment: dummy
-  - tracking: dagshub
+  - tracking: mlflow
   - _self_
 
 split: [val, pool]

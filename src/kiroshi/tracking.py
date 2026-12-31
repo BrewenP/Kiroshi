@@ -69,9 +69,11 @@ def run_name(method: str, category: str, seed: int) -> str:
 def mlflow_run(cfg: DictConfig, experiment: str, run_name: str) -> Iterator[mlflow.ActiveRun]:
     if not cfg.tracking.tracking_uri:
         raise TrackingConfigError(
-            "Tracking is enabled but MLFLOW_TRACKING_URI is not set: "
-            "add it to .env, or run with tracking=offline"
+            "Tracking is enabled but tracking.tracking_uri is empty: "
+            "set it to a folder or a server, or run with tracking=offline"
         )
+    # MLflow 3 refuses to write runs to a plain folder without this.
+    os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     mlflow.set_tracking_uri(cfg.tracking.tracking_uri)
     mlflow.set_experiment(experiment)
     start = time.perf_counter()

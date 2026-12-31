@@ -56,7 +56,7 @@ def test_debug_scores_go_to_their_own_folder(make_cfg, tmp_path: Path) -> None:
 
 
 def test_scores_are_logged_to_mlflow(make_cfg, mlflow_uri: str, tmp_path: Path) -> None:
-    score.run_scoring(make_cfg("tracking=dagshub", f"tracking.tracking_uri={mlflow_uri}"))
+    score.run_scoring(make_cfg("tracking=mlflow", f"tracking.tracking_uri={mlflow_uri}"))
     logged = {path.parent.name for path in (tmp_path / "mlruns").rglob(SCORES_NAME)}
     assert logged == {"val", "pool"}
 
