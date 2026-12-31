@@ -1,0 +1,48 @@
+import pandas as pd
+
+METHODS = ("patchcore", "patchcore_raw")
+# The two methods share their maps, so the pixel metrics are the same.
+COLUMNS = {
+    "image_auroc": "Image AUROC",
+    "image_auroc_raw": "Image AUROC, raw",
+    "pixel_auroc": "Pixel AUROC",
+    "pixel_ap": "Pixel AP",
+    "aupro": "AUPRO",
+    "escape_rate": "Escaped",
+    "escape_rate_raw": "Escaped, raw",
+    "false_reject_rate": "False rejects",
+    "false_reject_rate_raw": "False rejects, raw",
+}
+
+
+def part1_table(metrics: pd.DataFrame, with_mean: bool) -> str:
+    whole = metrics[metrics["scope"] == "all"].set_index("category").sort_index()
+    ours, raw = (whole[whole["method"] == method] for method in METHODS)
+    if ours.empty or not ours.index.equals(raw.index):
+        raise ValueError(f"The methods {METHODS} do not cover the same categories")
+    table = ours.join(raw.add_suffix("_raw"))
+
+    rows = [
+        [name, f"{row['n_good']} / {row['n_defective']}", *_cells(row)]
+        for name, row in table.iterrows()
+    ]
+    if with_mean:
+        rows.append(["**mean**", "", *_cells(table[list(COLUMNS)].mean())])
+    header = ["Category", "Good / defective", *COLUMNS.values()]
+    lines = [header, ["---"] * len(header), *rows]
+    return "\n".join("| " + " | ".join(map(str, line)) + " |" for line in lines)
+
+
+def _cells(row: pd.Series) -> list[str]:
+    return [
+        f"{row[column]:.1%}" if "rate" in column else f"{row[column]:.3f}" for column in COLUMNS
+    ]
+
+
+def replace_section(text: str, name: str, content: str) -> str:
+    start, end = f"<!-- {name} -->", f"<!-- /{name} -->"
+    if text.count(start) != 1 or text.count(end) != 1:
+        raise ValueError(f"The report needs one {start} and one {end}")
+    before, rest = text.split(start)
+    after = rest.split(end)[1]
+    return f"{before}{start}\n{content}\n{end}{after}"

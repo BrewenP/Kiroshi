@@ -16,6 +16,7 @@ All notable changes to this project are listed here. Versions follow the work pa
 - Common score format, `score.py` and `evaluate.py`.
 - PatchCore (extractor, coreset, model) and `train.py experiment=part1`.
 - PatchCore of anomalib on the same images, as a check of ours.
+- Part 1 results on the 15 categories, in `results/part1.md`.
 
 ### Changed
 

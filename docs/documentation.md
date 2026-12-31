@@ -133,6 +133,7 @@ Package `kiroshi`, under `src/kiroshi/`. Scripts in `scripts/` only parse the Hy
 | `evaluation.scores` | Reads and writes the common score format (section 6). | `write_scores`, `read_scores` |
 | `evaluation.score` | Scoring step: a model and splits in, scores and maps out. New models are added to `MODELS`. | `run_scoring`, `score_images`, `MODELS` |
 | `evaluation.evaluate` | Evaluation step, on CPU: scores in, metrics with intervals out. | `run_evaluation`, `evaluate_scope`, `scopes` |
+| `evaluation.report` | Writes the tables of `results/part1.md` from the metrics files. | `part1_table`, `replace_section` |
 | `pipeline` | Step manifests, input fingerprints, skip and resume logic (section 6). | `fingerprint`, `write_manifest`, `should_skip_step`, `pending` |
 | `tracking` | MLflow run with the project tags, resolved config and duration (section 6). | `mlflow_run`, `run_tags`, `run_name`, `git_sha` |
 | `hub` | Sends models, scores, metrics and MLflow runs to a private Hugging Face repository (section 6). | `upload_outputs` |
@@ -200,6 +201,7 @@ Top-level keys: `split` (splits to score or evaluate, default `[val, pool]`), `s
 | PatchCore of anomalib (needs `--extra baselines`) | `uv run python scripts/train.py experiment=part1 model=anomalib_patchcore data=bottle "split=[val,pool,test]"` | |
 | Scoring | `uv run python scripts/score.py data=screw "split=[val,pool]"` | `make score ARGS="..."` |
 | Evaluation | `uv run python scripts/evaluate.py "split=[val,pool]"` | `make evaluate ARGS="..."` |
+| Tables of the part 1 report | `uv run python scripts/report_part1.py` | |
 | Upload to Hugging Face | `uv run python scripts/upload_results.py` | |
 
 `score.py` writes one folder per split. It loads every requested split before the model, so asking for the sealed test stops the step at once. `train.py experiment=part1` fills the bank of each category, saves it, then scores the requested splits. The bank is reused as long as the training images, the seed and the parameters that shape it (backbone, coreset ratio, image size) do not change, so both variants share it.
@@ -255,6 +257,7 @@ Models, `outputs/models/patchcore_<category>_s<seed>/` (`outputs/models_debug/` 
 | Run configs and logs | `outputs/runs/`, and MLflow artifacts |
 | MLflow runs | `outputs/mlruns/`, then Hugging Face |
 | Models, scores, metrics | `outputs/`, then the private Hugging Face repository `kiroshi-results` |
+| Metrics of part 1 | `results/part1/`, in Git, read in [`results/part1.md`](../results/part1.md) |
 
 ## 7. Decisions
 
@@ -290,6 +293,10 @@ Models, `outputs/models/patchcore_<category>_s<seed>/` (`outputs/models_debug/` 
 | 2026-12-31 | Models and results are stored in a private Hugging Face repository. | One service and one token for the whole project, since the LoRA weights were already planned there. 100 GB of private storage on a free account. The repository is created by hand so that the token only gives access to this one. | [Storage limits](https://huggingface.co/docs/hub/en/storage-limits) |
 | 2026-12-31 | torch 2.15.0 is kept for the Kaggle GPU. | Checked on 2x T4, driver 580.178.04: `cuda_available` is true although the wheel is built for CUDA 13.2. PatchCore on `bottle` (188 images) is fitted in about 50 s there. | Kaggle runs of 2026-12-31 |
 | 2026-12-31 | The Kaggle launcher sets `MPLBACKEND=agg`. | Kaggle notebooks set this variable to a backend of their own environment. The commands of the project inherit it, and `evaluate.py` failed when torchmetrics imported matplotlib. `agg` draws to files, without a screen, and is part of matplotlib. | `bottle` run of 2026-12-31 on Kaggle |
+| 2026-12-31 | Results computed on the PC and on Kaggle can be compared directly. | Same category (`bottle`), same seed: every metric agrees to four decimals between the CPU (Windows) and a T4 (Linux). The remaining gaps come from float32 rounding, as operations are not done in the same order. Checked on one category and one seed. | `metrics.csv` of both machines, 2026-12-31 |
+| 2026-12-31 | Part 1 is reported in two tables, without a mean over the 15 categories. | `metal_nut` and `screw` are evaluated on development images because their test is sealed; the 13 others on the official test. A common mean would mix two different measurements. | `results/part1.md` |
+| 2026-12-31 | The metrics files of part 1 are committed, and a script writes the tables. | Anyone can check the tables without the models or a GPU, and no figure of the tables is copied by hand. The files are small text files without any image. | `scripts/report_part1.py` |
+| 2026-12-31 | Our PatchCore is accepted for the 15 categories without running anomalib on all of them. | Same results on `bottle` with the same images. On the 13 categories with an open test, the mean image AUROC is 0.983 against 0.980 published by anomalib; the only gap below -0.01 is `toothbrush` (-0.014), well inside its interval (0.806 to 1.000, 12 good images). | [anomalib benchmark](https://github.com/open-edge-platform/anomalib/blob/main/src/anomalib/models/image/patchcore/README.md) |
 | 2026-12-31 | PaDiM and EfficientAD are not run; of anomalib, only PatchCore is kept, as a check. | The project compares PatchCore with a detector trained on synthetic defects, and neither method takes part. Published figures place PatchCore among them. EfficientAD alone would need 70,000 steps per category and 1.5 GB of extra images. Limit: no ranking against them on our own protocol. | Project owner's decision |
 
 ### Design rationale
