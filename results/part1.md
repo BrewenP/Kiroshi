@@ -1,6 +1,6 @@
 # Part 1: PatchCore on MVTec AD
 
-Results of our PatchCore on the 15 categories, seed 0, computed on a Kaggle T4 on 2026-12-31. The settings and the commit of each run are in its `_manifest.json`, stored with the scores and the models in a private Hugging Face repository.
+Results of our PatchCore on the 15 categories with seed 0, then on `metal_nut` and `screw` with three seeds, computed on a Kaggle T4 on 2026-12-31. The settings and the commit of each run are in its `_manifest.json`, stored with the scores and the models in a private Hugging Face repository.
 
 - `patchcore`: the image score is reweighted with 9 neighbours (equation 7 of the paper).
 - `raw`: the same model without reweighting. Both share the memory bank and the anomaly maps, so the pixel metrics are identical.
@@ -44,6 +44,43 @@ The test images of these two categories stay sealed until the final evaluation. 
 
 These figures must not be averaged with the first table, nor compared with published results: there are few defects (29 and 38), and the false reject rate is optimistic because the threshold comes from the same good images.
 
+## Effect of the seed
+
+`patchcore` on `metal_nut` and `screw`, same development images, seeds 0, 1 and 2. The images and the split stay the same: the seed only changes the random draw of the coreset, the 10 % of vectors kept in the memory bank.
+
+<!-- seeds -->
+| Category | Seed | Image AUROC | Pixel AUROC | Pixel AP | AUPRO | Escaped | False rejects |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| metal_nut | 0 | 1.000 | 0.992 | 0.905 | 0.956 | 0.0% | 4.5% |
+| metal_nut | 1 | 1.000 | 0.992 | 0.904 | 0.955 | 0.0% | 4.5% |
+| metal_nut | 2 | 1.000 | 0.992 | 0.905 | 0.956 | 0.0% | 4.5% |
+| metal_nut | mean | 1.000 | 0.992 | 0.905 | 0.956 | 0.0% | 4.5% |
+| metal_nut | max - min | 0.000 | 0.000 | 0.001 | 0.001 | 0.0% | 0.0% |
+| screw | 0 | 0.991 | 0.992 | 0.282 | 0.956 | 13.2% | 3.1% |
+| screw | 1 | 0.984 | 0.991 | 0.277 | 0.954 | 13.2% | 3.1% |
+| screw | 2 | 0.974 | 0.991 | 0.285 | 0.949 | 15.8% | 3.1% |
+| screw | mean | 0.983 | 0.991 | 0.282 | 0.953 | 14.0% | 3.1% |
+| screw | max - min | 0.017 | 0.001 | 0.008 | 0.008 | 2.6% | 0.0% |
+<!-- /seeds -->
+
+- `metal_nut` is stable: the image AUROC is 1.000 with every seed, and the pixel metrics move by about 0.001.
+- `screw` moves more: the image AUROC goes from 0.974 to 0.991. Most of it comes from two defect types, `thread_side` (0.920 to 0.973) and `manipulated_front` (0.961 to 0.988). With 7 and 8 images, a few pairs of images in another order are enough.
+- The false reject rate does not move because the threshold and the rate come from the same good images: it cannot show anything here.
+- Consequence for the final comparison: on `screw`, a gap of less than about 0.02 in image AUROC between two methods can come from the seed alone. Three seeds per method are needed, and seed 0 is the best of the three here: the 0.991 of the table above is on the high side.
+
+These six models are the PatchCore reference of the final comparison:
+
+| Category | Seed | MLflow run |
+| --- | --- | --- |
+| metal_nut | 0 | `ae08ad91018a40bf9a52f17c488dff9b` |
+| metal_nut | 1 | `e71e6ceeea0f4b76b16f03a5c4ebb2e4` |
+| metal_nut | 2 | `0d0bb8aa84224e979bdba7df61e762e5` |
+| screw | 0 | `78f75b2922b6455590f5cbd3daf09735` |
+| screw | 1 | `728a2d3ff5464d3dbb227f43f8f6e938` |
+| screw | 2 | `69e334aa420640828893999f57a0341f` |
+
+All were made from commit `a135dfd`, with `test_unsealed=false`. In the Hugging Face repository, the model of a run is `models/patchcore_<category>_s<seed>/model.pt` and its scores are in `scores/patchcore_<category>_s<seed>/`.
+
 ## Reading
 
 **Ranking is good.** The mean image AUROC is 0.983 on the 13 categories. The results published by anomalib average 0.980 on the same 13 categories ([source](https://github.com/open-edge-platform/anomalib/blob/main/src/anomalib/models/image/patchcore/README.md)). Three categories differ by more than 0.01:
@@ -76,6 +113,6 @@ This comparison is indicative: our bank is filled with 90 % of the training imag
 
 ## Limits
 
-- One seed. The variation due to the coreset draw is not measured here.
+- One seed for the 13 categories with an open test. The effect of the seed is only measured on `metal_nut` and `screw`.
 - The anomalib version was run on `bottle` only, by choice.
 - `metal_nut` reaches an image AUROC of 1.000 on the development images: this metric cannot show an improvement there. Pixel metrics and `screw` leave more room.

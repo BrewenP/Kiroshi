@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from kiroshi.evaluation.report import part1_table, replace_section
+from kiroshi.evaluation.report import part1_table, replace_section, seeds_table
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
 # The mean is left out for metal_nut and screw: two categories, on a development set.
@@ -15,6 +15,8 @@ def main() -> None:
     for name, with_mean in TABLES.items():
         metrics = pd.read_csv(RESULTS / "part1" / f"metrics_{name}.csv")
         text = replace_section(text, name, part1_table(metrics, with_mean))
+    metrics = pd.read_csv(RESULTS / "part1" / "metrics_seeds.csv")
+    text = replace_section(text, "seeds", seeds_table(metrics))
     report.write_text(text, encoding="utf-8", newline="\n")
 
 

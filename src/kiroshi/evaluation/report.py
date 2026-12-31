@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 import pandas as pd
 
 METHODS = ("patchcore", "patchcore_raw")
@@ -13,6 +15,7 @@ COLUMNS = {
     "false_reject_rate": "False rejects",
     "false_reject_rate_raw": "False rejects, raw",
 }
+SEED_COLUMNS = {name: label for name, label in COLUMNS.items() if not name.endswith("_raw")}
 
 
 def part1_table(metrics: pd.DataFrame, with_mean: bool) -> str:
@@ -23,19 +26,36 @@ def part1_table(metrics: pd.DataFrame, with_mean: bool) -> str:
     table = ours.join(raw.add_suffix("_raw"))
 
     rows = [
-        [name, f"{row['n_good']} / {row['n_defective']}", *_cells(row)]
+        [name, f"{row['n_good']} / {row['n_defective']}", *_cells(row, COLUMNS)]
         for name, row in table.iterrows()
     ]
     if with_mean:
-        rows.append(["**mean**", "", *_cells(table[list(COLUMNS)].mean())])
-    header = ["Category", "Good / defective", *COLUMNS.values()]
+        rows.append(["**mean**", "", *_cells(table[list(COLUMNS)].mean(), COLUMNS)])
+    return _markdown(["Category", "Good / defective", *COLUMNS.values()], rows)
+
+
+def seeds_table(metrics: pd.DataFrame) -> str:
+    whole = metrics[metrics["scope"] == "all"].sort_values(["category", "seed"])
+    rows = []
+    for name, runs in whole.groupby("category"):
+        values = runs[list(SEED_COLUMNS)]
+        rows += [
+            [name, seed, *_cells(row, SEED_COLUMNS)]
+            for seed, (_, row) in zip(runs["seed"], values.iterrows(), strict=True)
+        ]
+        rows.append([name, "mean", *_cells(values.mean(), SEED_COLUMNS)])
+        rows.append([name, "max - min", *_cells(values.max() - values.min(), SEED_COLUMNS)])
+    return _markdown(["Category", "Seed", *SEED_COLUMNS.values()], rows)
+
+
+def _markdown(header: list[str], rows: list[list]) -> str:
     lines = [header, ["---"] * len(header), *rows]
     return "\n".join("| " + " | ".join(map(str, line)) + " |" for line in lines)
 
 
-def _cells(row: pd.Series) -> list[str]:
+def _cells(row: pd.Series, columns: Iterable[str]) -> list[str]:
     return [
-        f"{row[column]:.1%}" if "rate" in column else f"{row[column]:.3f}" for column in COLUMNS
+        f"{row[column]:.1%}" if "rate" in column else f"{row[column]:.3f}" for column in columns
     ]
 
 

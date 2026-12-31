@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from kiroshi.evaluation.report import part1_table, replace_section
+from kiroshi.evaluation.report import part1_table, replace_section, seeds_table
 
 
 def metrics(methods: tuple[str, ...] = ("patchcore", "patchcore_raw")) -> pd.DataFrame:
@@ -38,6 +38,20 @@ def test_table_has_one_row_per_category_and_a_mean() -> None:
 def test_table_needs_both_methods() -> None:
     with pytest.raises(ValueError, match="same categories"):
         part1_table(metrics(("patchcore",)), with_mean=True)
+
+
+def test_seeds_table_shows_the_mean_and_the_spread() -> None:
+    first = metrics(("patchcore",))
+    second = first.assign(seed=1, image_auroc=first["image_auroc"] - 0.1)
+    both = pd.concat([second, first.assign(seed=0)])
+    rows = [line.split(" | ")[:3] for line in seeds_table(both).splitlines()[2:]]
+    assert rows[:4] == [
+        ["| cable", "0", "1.000"],
+        ["| cable", "1", "0.900"],
+        ["| cable", "mean", "0.950"],
+        ["| cable", "max - min", "0.100"],
+    ]
+    assert len(rows) == 8
 
 
 def test_replace_section_keeps_the_rest() -> None:
