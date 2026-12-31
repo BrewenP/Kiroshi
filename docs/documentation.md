@@ -51,7 +51,7 @@ Environment variables are read from a `.env` file at the repository root (ignore
 | `KIROSHI_SPLITS_DIR` | Optional override of the `splits/` folder |
 | `KIROSHI_GIT_SHA` | Optional override of the commit hash logged to MLflow, when `git` is not available |
 
-On Kaggle, the three `MLFLOW_*` values are stored as Kaggle secrets and loaded by `notebooks/kaggle_launcher.ipynb`. The launcher clones the repository at a given commit, runs `uv sync --locked --extra core --extra baselines`, prints the GPU, driver and CUDA status, then runs one Hydra command. Settings: accelerator GPU T4 x2, internet on.
+On Kaggle, the three `MLFLOW_*` values are stored as Kaggle secrets and loaded by `notebooks/kaggle_launcher.ipynb`. The launcher finds the folder of the attached MVTec AD Dataset and sets `MVTEC_ROOT`, clones the repository at a given commit into `/kaggle/temp`, runs `uv sync --locked --extra core --extra baselines`, prints the GPU, driver and CUDA status, then runs one Hydra command. Settings: accelerator GPU T4 x2, internet on.
 
 ## 3. Data
 
@@ -272,6 +272,7 @@ Models, `outputs/models/patchcore_<category>_s<seed>/` (`outputs/models_debug/` 
 | 2026-12-28 | PatchCore follows anomalib 2.9.0 where it differs from the original code: 1,536 dimensions without reduction, `racm_in1k` weights, nearest-neighbour resizing of the maps, reweighting with 9 neighbours. | Results can then be compared number by number, a much stricter check than a gap in AUROC. The random projection stays dense with 128 dimensions, as in the original code: it is random in both. | anomalib 2.9.0 `patchcore/torch_model.py`; [original code](https://github.com/amazon-science/patchcore-inspection) |
 | 2026-12-30 | `patchcore` and `patchcore_raw` are two methods sharing one bank. | Reweighting only changes the image score. Building the bank once halves the cost, and two names keep both sets of scores. | `tests/test_part1.py` |
 | 2026-12-30 | Outside the core categories, `pool` and `test` are evaluated together. | `pool` was cut out of the official test for the generators, which only use the core categories. Without it, `bottle` would lose 20 of its 83 images and could not be compared with published results. | `splits/bottle.csv` |
+| 2026-12-31 | The Kaggle launcher looks for the MVTec AD folder instead of using a fixed path, and installs outside `/kaggle/working`. | Kaggle mounts a Dataset under `/kaggle/input/<name>` or `/kaggle/input/datasets/<owner>/<name>`. Everything in `/kaggle/working` is saved with the notebook: several GB of packages would be too. | [Example of both paths](https://github.com/nephorion/kaggle-au-cadastre/pull/7) |
 | 2026-12-31 | PaDiM and EfficientAD are not run; of anomalib, only PatchCore is kept, as a check. | The project compares PatchCore with a detector trained on synthetic defects, and neither method takes part. Published figures place PatchCore among them. EfficientAD alone would need 70,000 steps per category and 1.5 GB of extra images. Limit: no ranking against them on our own protocol. | Project owner's decision |
 
 ### Design rationale
