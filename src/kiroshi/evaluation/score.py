@@ -20,10 +20,18 @@ from kiroshi.tracking import mlflow_run, run_name
 
 logger = logging.getLogger(__name__)
 
+
+def _load_anomalib(cfg: DictConfig) -> AnomalyModel:
+    from kiroshi.baselines.anomalib_patchcore import load_anomalib  # optional dependency
+
+    return load_anomalib(cfg)
+
+
 MODELS: dict[str, Callable[[DictConfig], AnomalyModel]] = {
     "dummy": lambda cfg: RandomModel(cfg.seed),
     "patchcore": load_patchcore,
     "patchcore_raw": load_patchcore,
+    "anomalib_patchcore": _load_anomalib,
 }
 
 

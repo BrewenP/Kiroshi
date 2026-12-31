@@ -36,7 +36,7 @@ Dependencies are split into extras, all resolved in a single `uv.lock`:
 | --- | --- | --- |
 | `core` | torch, torchvision, timm, segmentation-models-pytorch, albumentations, torchmetrics, mlflow-skinny, scikit-image | every experiment |
 | `gen` | diffusers, peft, accelerate, transformers, lpips | diffusion generator |
-| `baselines` | anomalib 2.9.0 | anomalib baselines |
+| `baselines` | anomalib 2.9.0 | check of our PatchCore against anomalib |
 | `demo` | gradio, torch, segmentation-models-pytorch | Gradio demo |
 | `dev` | ruff, pyright, pytest, pytest-cov, pre-commit, scikit-learn | development and CI |
 
@@ -51,7 +51,7 @@ Environment variables are read from a `.env` file at the repository root (ignore
 | `KIROSHI_SPLITS_DIR` | Optional override of the `splits/` folder |
 | `KIROSHI_GIT_SHA` | Optional override of the commit hash logged to MLflow, when `git` is not available |
 
-On Kaggle, the three `MLFLOW_*` values are stored as Kaggle secrets and loaded by `notebooks/kaggle_launcher.ipynb`. The launcher clones the repository at a given commit, runs `uv sync --locked --extra core`, prints the GPU, driver and CUDA status, then runs one Hydra command. Settings: accelerator GPU T4 x2, internet on.
+On Kaggle, the three `MLFLOW_*` values are stored as Kaggle secrets and loaded by `notebooks/kaggle_launcher.ipynb`. The launcher clones the repository at a given commit, runs `uv sync --locked --extra core --extra baselines`, prints the GPU, driver and CUDA status, then runs one Hydra command. Settings: accelerator GPU T4 x2, internet on.
 
 ## 3. Data
 
@@ -118,7 +118,9 @@ Package `kiroshi`, under `src/kiroshi/`. Scripts in `scripts/` only parse the Hy
 | `features.extractor` | Frozen timm backbone: layers 2 and 3, 3x3 average, layer 3 resized to the grid of layer 2, concatenated (1,536 channels, 32x32 cells for a 256x256 image). `to_patches` turns the maps into one vector per cell. | `FeatureExtractor`, `to_patches` |
 | `patchcore.coreset` | Greedy k-center selection of the vectors to keep, on a random projection to 128 dimensions. Returns indices, so the bank keeps the full vectors. | `greedy_coreset` |
 | `patchcore.model` | PatchCore: memory bank, image scores with optional reweighting, anomaly maps, save and load. | `PatchCore` |
-| `patchcore.training` | Fills and saves the bank of one category, and loads it for scoring. | `train_patchcore`, `load_patchcore`, `checkpoint_path` |
+| `patchcore.training` | Fills the bank of one category, and loads it for scoring. | `train_patchcore`, `load_patchcore` |
+| `baselines.anomalib_patchcore` | PatchCore of anomalib, trained by its own code on our images and splits. Needs the `baselines` extra, so it is imported only when asked for. | `AnomalibPatchCore`, `train_anomalib`, `load_anomalib` |
+| `training` | Fits and saves the model of one category, unless its manifest is up to date. Shared by both PatchCore. | `train_once`, `checkpoint_path`, `default_device` |
 | `metrics.geometry` | Brings anomaly maps and masks `[N, H, W]` to 256x256 (bilinear for maps, nearest for masks), so that every method is measured on the same pixels. `crop=True` adds a 224x224 center crop; without it, 224x224 arrays are rejected because their border is lost. Masks come out boolean. | `to_eval_geometry`, `EVAL_SIZE`, `EVAL_CROP` |
 | `metrics.binary_inputs` | Checks scores and labels and rescales scores to [0, 1] before torchmetrics. | `to_binary_inputs` |
 | `metrics.auroc` | AUROC per image and per pixel. | `image_auroc`, `pixel_auroc` |
@@ -144,7 +146,14 @@ Package `kiroshi`, under `src/kiroshi/`. Scripts in `scripts/` only parse the Hy
 1. `fit` describes every cell of every good training image with a 1,536-number vector and keeps 10 % of them (coreset). Nothing is trained: the backbone stays frozen.
 2. `predict` measures, for each cell of a new image, the distance to the nearest vector of the bank. The image score is the largest one, multiplied by the weight of equation 7 of the paper when `reweight` is on. The map is the 32x32 grid of distances resized to the image (nearest) and smoothed (Gaussian, sigma 4).
 
-With the same bank, scores and maps match anomalib 2.9.0 within 1e-4 (two `metal_nut` images, checked on 2026-12-30). Only the choice of the bank differs, because the coreset starts at random.
+With the same bank, scores and maps match anomalib 2.9.0 within 1e-4 (two `metal_nut` images, checked on 2026-12-30). Only the choice of the bank differs, because the coreset starts at random. `anomalib_patchcore` runs the whole reference method on the same images, to measure that last gap. On `bottle` (83 test images, seed 0, 2026-12-31):
+
+| Method | Image AUROC | Pixel AUROC | Pixel AP | AUPRO | Bank filled on a CPU |
+| --- | --- | --- | --- | --- | --- |
+| `patchcore` | 1.000 | 0.985 | 0.768 | 0.944 | 7 min 30 s |
+| `anomalib_patchcore` | 1.000 | 0.985 | 0.767 | 0.944 | 18 min |
+
+Image scores correlate at 0.9995 and differ by 1.2 % on average. Limit: `bottle` is an easy category, so its image AUROC cannot tell two correct versions apart.
 
 ### Metrics
 
@@ -174,7 +183,7 @@ All entry points are Hydra applications using `configs/config.yaml`. Every confi
 | --- | --- | --- |
 | `paths` | `local`, `kaggle` | `PathsConfig` |
 | `data` | `metal_nut`, `screw`, `bottle`, `mvtec_all`, `mvtec_unsealed` (the 13 categories without a sealed test) | `DataConfig` |
-| `model` | `dummy`, `patchcore`, `patchcore_raw` (same bank, no reweighting) | `ModelConfig`, `PatchCoreConfig` |
+| `model` | `dummy`, `patchcore`, `patchcore_raw` (same bank, no reweighting), `anomalib_patchcore` | `ModelConfig`, `PatchCoreConfig`, `AnomalibPatchcoreConfig` |
 | `experiment` | `dummy`, `part1` | `ExperimentConfig` |
 | `tracking` | `dagshub`, `offline` | `TrackingConfig` |
 
@@ -188,6 +197,7 @@ Top-level keys: `split` (splits to score or evaluate, default `[val, pool]`), `s
 | Defect pixels lost to a center crop | `uv run python scripts/measure_crop_loss.py paths=local` | `make crop-loss` |
 | PatchCore, one category | `uv run python scripts/train.py experiment=part1 model=patchcore data=bottle "split=[val,pool,test]"` | `make part1 ARGS="..."` |
 | PatchCore, both variants | `uv run python scripts/train.py --multirun experiment=part1 model=patchcore,patchcore_raw data=mvtec_unsealed "split=[val,pool,test]"` | |
+| PatchCore of anomalib (needs `--extra baselines`) | `uv run python scripts/train.py experiment=part1 model=anomalib_patchcore data=bottle "split=[val,pool,test]"` | |
 | Scoring | `uv run python scripts/score.py data=screw "split=[val,pool]"` | `make score ARGS="..."` |
 | Evaluation | `uv run python scripts/evaluate.py "split=[val,pool]"` | `make evaluate ARGS="..."` |
 
@@ -262,6 +272,7 @@ Models, `outputs/models/patchcore_<category>_s<seed>/` (`outputs/models_debug/` 
 | 2026-12-28 | PatchCore follows anomalib 2.9.0 where it differs from the original code: 1,536 dimensions without reduction, `racm_in1k` weights, nearest-neighbour resizing of the maps, reweighting with 9 neighbours. | Results can then be compared number by number, a much stricter check than a gap in AUROC. The random projection stays dense with 128 dimensions, as in the original code: it is random in both. | anomalib 2.9.0 `patchcore/torch_model.py`; [original code](https://github.com/amazon-science/patchcore-inspection) |
 | 2026-12-30 | `patchcore` and `patchcore_raw` are two methods sharing one bank. | Reweighting only changes the image score. Building the bank once halves the cost, and two names keep both sets of scores. | `tests/test_part1.py` |
 | 2026-12-30 | Outside the core categories, `pool` and `test` are evaluated together. | `pool` was cut out of the official test for the generators, which only use the core categories. Without it, `bottle` would lose 20 of its 83 images and could not be compared with published results. | `splits/bottle.csv` |
+| 2026-12-31 | PaDiM and EfficientAD are not run; of anomalib, only PatchCore is kept, as a check. | The project compares PatchCore with a detector trained on synthetic defects, and neither method takes part. Published figures place PatchCore among them. EfficientAD alone would need 70,000 steps per category and 1.5 GB of extra images. Limit: no ranking against them on our own protocol. | Project owner's decision |
 
 ### Design rationale
 

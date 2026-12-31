@@ -49,6 +49,19 @@ class PatchCoreConfig(ModelConfig):
 
 
 @dataclass
+class AnomalibPatchcoreParams:
+    backbone: str = "wide_resnet50_2"
+    pretrained: bool = True
+    coreset_ratio: float = 0.1
+    n_neighbors: int = 9
+
+
+@dataclass
+class AnomalibPatchcoreConfig(ModelConfig):
+    params: AnomalibPatchcoreParams = field(default_factory=AnomalibPatchcoreParams)
+
+
+@dataclass
 class ExperimentConfig:
     name: str = MISSING
     method: str = MISSING
@@ -81,6 +94,7 @@ def register_configs() -> None:
     store.store(group="data", name="data_schema", node=DataConfig)
     store.store(group="model", name="model_schema", node=ModelConfig)
     store.store(group="model", name="patchcore_schema", node=PatchCoreConfig)
+    store.store(group="model", name="anomalib_patchcore_schema", node=AnomalibPatchcoreConfig)
     store.store(group="experiment", name="experiment_schema", node=ExperimentConfig)
     store.store(group="tracking", name="tracking_schema", node=TrackingConfig)
 

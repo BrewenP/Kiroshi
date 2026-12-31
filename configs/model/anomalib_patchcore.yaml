@@ -1,0 +1,5 @@
+defaults:
+  - anomalib_patchcore_schema
+  - _self_
+
+name: anomalib_patchcore

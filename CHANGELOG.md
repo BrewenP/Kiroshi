@@ -15,6 +15,7 @@ All notable changes to this project are listed here. Versions follow the work pa
 - Metrics: image and pixel AUROC, pixel AP, AUPRO checked against anomalib, operating point, bootstrap intervals and paired differences.
 - Common score format, `score.py` and `evaluate.py`.
 - PatchCore (extractor, coreset, model) and `train.py experiment=part1`.
+- PatchCore of anomalib on the same images, as a check of ours.
 
 ### Changed
 

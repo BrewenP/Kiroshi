@@ -5,12 +5,12 @@ import pytest
 import torch
 from hydra.errors import ConfigCompositionException
 
+from kiroshi import training
 from kiroshi.data.mvtec import UNSEAL_ENV_VAR, SealedTestError
 from kiroshi.evaluation import score
 from kiroshi.evaluation.evaluate import run_evaluation
 from kiroshi.evaluation.scores import read_scores
 from kiroshi.experiments.part1 import run_part1
-from kiroshi.patchcore import training
 from kiroshi.patchcore.model import PatchCore
 
 SMALL = (
