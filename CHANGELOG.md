@@ -2,7 +2,9 @@
 
 All notable changes to this project are listed here. Versions follow the work packages: `v0.1` after WP2, `v-frozen` before the final training runs, `v1.0` at publication.
 
-## Unreleased
+## v0.1
+
+Part 1: PatchCore, checked against anomalib and measured on the 15 categories of MVTec AD.
 
 ### Added
 
@@ -17,6 +19,8 @@ All notable changes to this project are listed here. Versions follow the work pa
 - PatchCore (extractor, coreset, model) and `train.py experiment=part1`.
 - PatchCore of anomalib on the same images, as a check of ours.
 - Part 1 results on the 15 categories, in `results/part1.md`.
+- MLflow runs in a local folder, and `upload_results.py` to store models and results in a private Hugging Face repository.
+- README with the question of the project, the first results and the installation steps.
 
 ### Changed
 

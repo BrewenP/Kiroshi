@@ -1,6 +1,6 @@
 [project]
 name = "kiroshi"
-version = "0.0.0"
+version = "0.1.0"
 description = "Visual defect inspection with few or no real defects: PatchCore vs. a detector trained on synthetic defects."
 readme = "README.md"
 license = "MIT"
