@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import numpy as np
@@ -59,6 +60,22 @@ def test_scores_are_logged_to_mlflow(make_cfg, mlflow_uri: str, tmp_path: Path) 
     score.run_scoring(make_cfg("tracking=mlflow", f"tracking.tracking_uri={mlflow_uri}"))
     logged = {path.parent.name for path in (tmp_path / "mlruns").rglob(SCORES_NAME)}
     assert logged == {"val", "pool"}
+
+
+def test_duration_covers_the_scoring(
+    make_cfg, mlflow_uri: str, tmp_path: Path, monkeypatch
+) -> None:
+    score_images = score.score_images
+
+    def slow_score_images(*args):
+        time.sleep(0.3)
+        return score_images(*args)
+
+    monkeypatch.setattr(score, "score_images", slow_score_images)
+    score.run_scoring(make_cfg("tracking=mlflow", f"tracking.tracking_uri={mlflow_uri}"))
+    (duration,) = (tmp_path / "mlruns").rglob("metrics/duration_seconds")
+    # Two splits; the file holds a timestamp, the value and a step.
+    assert float(duration.read_text().split()[1]) >= 0.6
 
 
 def test_random_model_is_seeded() -> None:

@@ -83,6 +83,8 @@ def test_runs_are_named_after_the_variant(make_cfg, mlflow_uri: str, tmp_path: P
     run_part1(make_cfg(*SMALL, *tracking, "model=patchcore_raw", "split=[val]"), tmp_path)
     names = [path.read_text() for path in (tmp_path / "mlruns").rglob("tags/mlflow.runName")]
     assert names == ["patchcore_raw_bottle_s0"]
+    (fit_seconds,) = (tmp_path / "mlruns").rglob("metrics/fit_seconds")
+    assert float(fit_seconds.read_text().split()[1]) > 0
 
 
 def test_model_errors(make_cfg, tmp_path: Path) -> None:

@@ -1,3 +1,4 @@
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -30,6 +31,7 @@ def run_part1(cfg: DictConfig, output_dir: Path) -> list[Path]:
     written = []
     for category in cfg.data.categories:
         category_cfg = category_config(cfg, category, *cfg.split)
+        start = time.perf_counter()
         category_cfg.model.checkpoint = train(category_cfg).as_posix()
-        written += run_scoring(category_cfg)
+        written += run_scoring(category_cfg, fit_seconds=time.perf_counter() - start)
     return written

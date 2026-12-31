@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 
 import mlflow
@@ -39,7 +40,8 @@ def scores_root(cfg: DictConfig) -> Path:
     return Path(cfg.paths.output_dir) / ("scores_debug" if cfg.debug else "scores")
 
 
-def run_scoring(cfg: DictConfig) -> list[Path]:
+def run_scoring(cfg: DictConfig, fit_seconds: float | None = None) -> list[Path]:
+    """Score the requested splits. `fit_seconds` is only logged, next to the scoring time."""
     if cfg.model.name not in MODELS:
         raise ValueError(f"Unknown model '{cfg.model.name}', expected one of {sorted(MODELS)}")
     if cfg.model.checkpoint is not None and len(cfg.data.categories) > 1:
@@ -48,7 +50,7 @@ def run_scoring(cfg: DictConfig) -> list[Path]:
     written = []
     for category in cfg.data.categories:
         category_frames = {split: frames[category, split] for split in cfg.split}
-        written += _score_category(cfg, category, category_frames)
+        written += _score_category(cfg, category, category_frames, fit_seconds)
     return written
 
 
@@ -61,7 +63,9 @@ def load_frames(cfg: DictConfig) -> dict[tuple[str, str], pd.DataFrame]:
     }
 
 
-def _score_category(cfg: DictConfig, category: str, frames: dict[str, pd.DataFrame]) -> list[Path]:
+def _score_category(
+    cfg: DictConfig, category: str, frames: dict[str, pd.DataFrame], fit_seconds: float | None
+) -> list[Path]:
     name = run_name(cfg.experiment.method, category, cfg.seed)
     todo = {}
     for split, frame in frames.items():
@@ -74,28 +78,35 @@ def _score_category(cfg: DictConfig, category: str, frames: dict[str, pd.DataFra
     if not todo:
         return []
 
-    model = MODELS[cfg.model.name](cfg)
+    category_cfg = category_config(cfg, category, *todo)
+    run = (
+        mlflow_run(category_cfg, cfg.experiment.mlflow_experiment, name)
+        if cfg.tracking.enabled
+        else nullcontext()
+    )
     written = []
-    for frame, step_cfg, inputs, output_dir in todo.values():
-        (output_dir / MANIFEST_NAME).unlink(missing_ok=True)
-        dataset = MVTecDataset(
-            frame,
-            Path(cfg.paths.mvtec_root),
-            cfg.data.image_size,
-            cfg.data.crop_size,
-            return_mask=False,
-        )
-        loader = DataLoader(
-            dataset, batch_size=cfg.data.batch_size, num_workers=cfg.data.num_workers
-        )
-        write_scores(output_dir, *score_images(model, loader))
-        write_manifest(output_dir, step_cfg, inputs)
-        logger.info("%s: %d images scored", output_dir, len(frame))
-        written.append(output_dir)
+    with run:
+        model = MODELS[cfg.model.name](cfg)
+        for frame, step_cfg, inputs, output_dir in todo.values():
+            (output_dir / MANIFEST_NAME).unlink(missing_ok=True)
+            dataset = MVTecDataset(
+                frame,
+                Path(cfg.paths.mvtec_root),
+                cfg.data.image_size,
+                cfg.data.crop_size,
+                return_mask=False,
+            )
+            loader = DataLoader(
+                dataset, batch_size=cfg.data.batch_size, num_workers=cfg.data.num_workers
+            )
+            write_scores(output_dir, *score_images(model, loader))
+            write_manifest(output_dir, step_cfg, inputs)
+            logger.info("%s: %d images scored", output_dir, len(frame))
+            written.append(output_dir)
 
-    if cfg.tracking.enabled:
-        category_cfg = category_config(cfg, category, *todo)
-        with mlflow_run(category_cfg, cfg.experiment.mlflow_experiment, name):
+        if cfg.tracking.enabled:
+            if fit_seconds is not None:
+                mlflow.log_metric("fit_seconds", fit_seconds)
             for output_dir in written:
                 mlflow.log_artifacts(str(output_dir), artifact_path=f"scores/{output_dir.name}")
     return written

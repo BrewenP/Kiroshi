@@ -219,7 +219,7 @@ Quality targets: `make lint`, `make format`, `make typecheck`, `make test`, `mak
 
 - sets the tags `git_sha`, `git_dirty`, `method`, `category`, `seed`, `wp`, `test_unsealed`, `debug`;
 - logs the resolved Hydra config as `config.yaml`;
-- logs `duration_seconds` when the run ends, to follow the Kaggle GPU quota.
+- logs `duration_seconds` when the run ends, even after an error, to follow the Kaggle GPU quota. For a scoring run, it covers the loading of the model, the scoring and the writing of the scores. `part1` fills the bank before the run opens and logs that time apart, as `fit_seconds`: close to zero when an existing bank is reused. The two together give the time spent on a category.
 
 `tracking=mlflow` is the default; `tracking=offline` runs without MLflow. To use a server later, set `tracking.tracking_uri` to its address. An empty address raises `TrackingConfigError` before anything is logged.
 
@@ -297,6 +297,7 @@ Models, `outputs/models/patchcore_<category>_s<seed>/` (`outputs/models_debug/` 
 | 2026-12-31 | Part 1 is reported in two tables, without a mean over the 15 categories. | `metal_nut` and `screw` are evaluated on development images because their test is sealed; the 13 others on the official test. A common mean would mix two different measurements. | `results/part1.md` |
 | 2026-12-31 | The metrics files of part 1 are committed, and a script writes the tables. | Anyone can check the tables without the models or a GPU, and no figure of the tables is copied by hand. The files are small text files without any image. | `scripts/report_part1.py` |
 | 2026-12-31 | Our PatchCore is accepted for the 15 categories without running anomalib on all of them. | Same results on `bottle` with the same images. On the 13 categories with an open test, the mean image AUROC is 0.983 against 0.980 published by anomalib; the only gap below -0.01 is `toothbrush` (-0.014), well inside its interval (0.806 to 1.000, 12 good images). | [anomalib benchmark](https://github.com/open-edge-platform/anomalib/blob/main/src/anomalib/models/image/patchcore/README.md) |
+| 2026-12-31 | The MLflow run opens before the scoring, and `fit_seconds` is logged apart. | The run used to open after the scoring: `duration_seconds` only measured the copy of the files (0.03 to 0.2 s). The runs made up to commit `a135dfd` keep this wrong value. Two metrics rather than one, because both variants share a bank: its cost must be counted once. Manifests do not change, so finished steps are still skipped. | `tests/test_score.py`, `tests/test_part1.py` |
 | 2026-12-31 | PaDiM and EfficientAD are not run; of anomalib, only PatchCore is kept, as a check. | The project compares PatchCore with a detector trained on synthetic defects, and neither method takes part. Published figures place PatchCore among them. EfficientAD alone would need 70,000 steps per category and 1.5 GB of extra images. Limit: no ranking against them on our own protocol. | Project owner's decision |
 
 ### Design rationale
