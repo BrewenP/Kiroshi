@@ -56,7 +56,3 @@ def should_skip_step(output_dir: Path, cfg: DictConfig, inputs_fingerprint: str)
         logger.info("Skipping step: manifest in %s matches", output_dir)
         return True
     return False
-
-
-def pending(outputs: Iterable[Path]) -> list[Path]:
-    return [p for p in outputs if not p.exists()]

@@ -6,7 +6,6 @@ from kiroshi.pipeline import (
     MANIFEST_NAME,
     fingerprint,
     manifest_matches,
-    pending,
     should_skip_step,
     write_manifest,
 )
@@ -47,10 +46,3 @@ def test_manifest_roundtrip(tmp_path: Path, monkeypatch) -> None:
     assert should_skip_step(out, cfg, "fp")
     assert not should_skip_step(out, cfg, "other")
     assert not manifest_matches(out, OmegaConf.create({"seed": 1, "data": {"name": "screw"}}), "fp")
-
-
-def test_pending(tmp_path: Path) -> None:
-    done = tmp_path / "done.png"
-    done.write_bytes(b"x")
-    todo = tmp_path / "todo.png"
-    assert pending([done, todo]) == [todo]

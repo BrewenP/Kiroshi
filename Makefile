@@ -20,7 +20,7 @@ test:
 
 check: lint typecheck test
 
-# Pipeline steps, in order (spec section 8.4).
+# Pipeline steps, in order
 data:
 	uv run python scripts/download_data.py paths=local
 

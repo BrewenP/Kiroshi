@@ -48,11 +48,6 @@ def paired_bootstrap_diff(
     )
 
 
-def is_better(diff_ci: Interval) -> bool:
-    _, low, _ = diff_ci
-    return low > 0
-
-
 def _stratified_draws(strata: np.ndarray, n_resamples: int, seed: int) -> np.ndarray:
     rng = np.random.default_rng(seed)
     groups = [np.flatnonzero(strata == value) for value in np.unique(strata)]

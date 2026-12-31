@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from kiroshi.metrics.auroc import image_auroc
-from kiroshi.metrics.bootstrap import bootstrap_ci, is_better, paired_bootstrap_diff
+from kiroshi.metrics.bootstrap import bootstrap_ci, paired_bootstrap_diff
 from kiroshi.metrics.threshold import threshold_from_normals
 
 RNG = np.random.default_rng(0)
@@ -64,13 +64,12 @@ def test_lengths_must_match() -> None:
 def test_paired_difference_with_itself_is_zero() -> None:
     diff = paired_bootstrap_diff(image_auroc, LABELS, GOOD_MODEL, GOOD_MODEL)
     assert diff == (0, 0, 0)
-    assert not is_better(diff)
 
 
 def test_paired_difference_finds_the_better_model() -> None:
     a_minus_b = paired_bootstrap_diff(image_auroc, LABELS, LABELS.astype(float), WEAK_MODEL)
     b_minus_a = paired_bootstrap_diff(image_auroc, LABELS, WEAK_MODEL, LABELS.astype(float))
-    assert is_better(a_minus_b)
-    assert not is_better(b_minus_a)
+    assert a_minus_b[1] > 0
+    assert b_minus_a[2] < 0
     value, low, high = b_minus_a
     assert a_minus_b == pytest.approx((-value, -high, -low))

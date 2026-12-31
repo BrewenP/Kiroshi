@@ -28,6 +28,24 @@ jobs:
           MLFLOW_DISABLE_TELEMETRY: "true"
         run: uv run pytest --cov --cov-report=term --cov-fail-under=80
 
+  anomalib:
+    # Same bank, same scores: the only check of our PatchCore against a reference.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - name: Install
+        run: uv sync --locked --extra core --extra baselines --extra dev
+      # The test skips itself without anomalib: here, a missing package must fail.
+      - name: Check that anomalib is installed
+        run: uv run --no-sync python -c "import anomalib"
+      - name: Compare with anomalib
+        env:
+          MLFLOW_DISABLE_TELEMETRY: "true"
+        run: uv run --no-sync pytest tests/test_anomalib_patchcore.py
+
   secrets:
     runs-on: ubuntu-latest
     steps:

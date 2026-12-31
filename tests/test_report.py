@@ -1,7 +1,13 @@
 import pandas as pd
 import pytest
 
-from kiroshi.evaluation.report import part1_table, replace_section, seeds_table
+from kiroshi.evaluation.report import (
+    part1_table,
+    replace_section,
+    reweighting_table,
+    seeds_table,
+    threshold_table,
+)
 
 
 def metrics(methods: tuple[str, ...] = ("patchcore", "patchcore_raw")) -> pd.DataFrame:
@@ -52,6 +58,28 @@ def test_seeds_table_shows_the_mean_and_the_spread() -> None:
         ["| cable", "max - min", "0.100"],
     ]
     assert len(rows) == 8
+
+
+def image_scores() -> pd.DataFrame:
+    groups = [("val", 0, 1.0), ("test", 0, 2.0), ("pool", 1, 9.0), ("test", 1, 8.0)]
+    rows = [
+        {"category": "wood", "split": split, "label": label, "patchcore": base + i / 10}
+        for split, label, base in groups
+        for i in range(6)
+    ]
+    return pd.DataFrame(rows).assign(patchcore_raw=lambda rows: rows["patchcore"])
+
+
+def test_threshold_table_compares_val_with_the_good_test_images() -> None:
+    row = threshold_table(image_scores()).splitlines()[2].split(" | ")
+    assert row[:2] == ["| wood", "6 of 6 (100%)"]
+    assert row[4] == "1.00"  # every good test image scores higher than val
+    assert row[7] == "0% |"
+
+
+def test_reweighting_table_is_zero_for_equal_scores() -> None:
+    row = reweighting_table(image_scores()).splitlines()[2]
+    assert row == "| wood | 0.0000 | 0.0000 to 0.0000 |"
 
 
 def test_replace_section_keeps_the_rest() -> None:

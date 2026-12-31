@@ -65,7 +65,7 @@ class AnomalibPatchcoreConfig(ModelConfig):
 class ExperimentConfig:
     name: str = MISSING
     method: str = MISSING
-    wp: str = MISSING
+    wp: str = MISSING  # project stage, stored in the manifests and tags of existing runs
     mlflow_experiment: str = MISSING
 
 

@@ -20,7 +20,7 @@ ALL_CATEGORIES = (
 
 NON_GENERATABLE_DEFECTS = {"metal_nut": ("flip",)}
 
-# Spec section 3.2: train/good, test total, test defective, defect types.
+# Expected in the archive: train/good, test total, test defective, defect types.
 EXPECTED_COUNTS = {
     "metal_nut": {
         "train_good": 220,

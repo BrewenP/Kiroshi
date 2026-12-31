@@ -40,7 +40,7 @@ def load_split(
         raise ValueError(f"Unknown splits: {sorted(unknown)}")
     if SEALED_SPLIT in splits and category in CORE_CATEGORIES and not is_test_unsealed():
         raise SealedTestError(
-            f"The '{SEALED_SPLIT}' split of '{category}' is sealed until WP7. "
+            f"The '{SEALED_SPLIT}' split of '{category}' is sealed until the final evaluation. "
             f"Set {UNSEAL_ENV_VAR}=1 only for the final evaluation."
         )
     df = read_splits((splits_dir or default_splits_dir()) / f"{category}.csv")

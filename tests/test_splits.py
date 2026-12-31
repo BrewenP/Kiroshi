@@ -14,7 +14,7 @@ from kiroshi.data.splits import (
 
 
 @pytest.mark.parametrize("category", ["metal_nut", "screw"])
-def test_counts_match_spec(fake_mvtec: Path, category: str) -> None:
+def test_counts_match_the_dataset(fake_mvtec: Path, category: str) -> None:
     df = make_splits(fake_mvtec, category)
     expected = EXPECTED_COUNTS[category]
     good = df[df["defect_type"] == "good"]

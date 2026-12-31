@@ -6,7 +6,7 @@ Results of our PatchCore on the 15 categories with seed 0, then on `metal_nut` a
 - `raw`: the same model without reweighting. Both share the memory bank and the anomaly maps, so the pixel metrics are identical.
 - **Escaped**: defective images accepted. **False rejects**: good images rejected. The decision threshold comes from the good images of `val`, never from the images evaluated.
 
-The tables are written by `uv run python scripts/report_part1.py` from the files in [`part1/`](part1/), which also hold the confidence intervals and the results per defect type.
+The tables are written by `uv run python scripts/report_part1.py` from the files in [`part1/`](part1/), which also hold the confidence intervals, the results per defect type and the score of each image.
 
 ## 13 categories, official test images
 
@@ -93,7 +93,7 @@ All were made from commit `a135dfd`, with `test_unsealed=false`. In the Hugging 
 
 This comparison is indicative: our bank is filled with 90 % of the training images, since 10 % are kept for the threshold, and the versions differ. The only direct check, on the same images, was made on `bottle`: both reach 1.000. For `toothbrush`, the gap is far smaller than the uncertainty: with 12 good images, the 95 % interval goes from 0.806 to 1.000.
 
-**The threshold is the weak point.** AUROC does not depend on a threshold, a production line does. `wood` has an image AUROC of 0.987 but rejects 63 % of its good parts (95 % interval: 42 % to 84 %). `carpet` (36 %), `grid` (33 %) and `toothbrush` (25 %) follow. Good and defective images are well ordered, but the good images of the test score higher than the good images of `val` that set the threshold. There are only 24 to 28 of them for most of these categories, and 6 for `toothbrush`: a threshold taken from so few images is fragile.
+**The threshold is the weak point.** AUROC does not depend on a threshold, a production line does. `wood` has an image AUROC of 0.987 but rejects 63 % of its good parts (95 % interval: 42 % to 84 %). Good and defective images are well ordered, but the threshold falls in the wrong place. See [the next section](#why-the-threshold-fails).
 
 **Some defects escape.** The defect types missed most often:
 
@@ -107,12 +107,69 @@ This comparison is indicative: our bank is filled with 90 % of the training imag
 
 `cable_swap` is a logical defect: each wire looks normal, only its place is wrong. PatchCore compares small patches with normal patches without looking at their position, which is a likely explanation. The others are mostly small or thin defects.
 
-**Reweighting changes nothing visible.** The mean image AUROC is 0.983 with and without it. The largest difference is 0.009 on one defect type (`grid`, `glue`). The rates move by one or two images per category.
+**Reweighting has no measurable effect.** The table gives the paired difference in image AUROC between the two variants, on the same images. Every interval contains 0 or touches it, and the largest difference is below 0.002.
+
+<!-- reweighting -->
+| Category | Reweighted - raw, image AUROC | 95 % interval |
+| --- | --- | --- |
+| bottle | 0.0000 | 0.0000 to 0.0000 |
+| cable | 0.0000 | -0.0009 to 0.0009 |
+| capsule | 0.0004 | 0.0000 to 0.0024 |
+| carpet | 0.0000 | 0.0000 to 0.0000 |
+| grid | -0.0017 | -0.0075 to 0.0000 |
+| hazelnut | 0.0000 | 0.0000 to 0.0000 |
+| leather | 0.0000 | 0.0000 to 0.0000 |
+| pill | 0.0003 | 0.0000 to 0.0011 |
+| tile | 0.0000 | 0.0000 to 0.0000 |
+| toothbrush | 0.0000 | 0.0000 to 0.0000 |
+| transistor | 0.0000 | 0.0000 to 0.0000 |
+| wood | 0.0000 | 0.0000 to 0.0000 |
+| zipper | -0.0005 | -0.0026 to 0.0000 |
+<!-- /reweighting -->
 
 **Localization is uneven.** Pixel AUROC is high everywhere (0.930 to 0.992) because most pixels are normal and easy. Pixel AP, which only rewards the defective pixels found, separates the categories: 0.77 on `bottle`, 0.33 on `grid`, 0.28 on `screw`.
 
+## Why the threshold fails
+
+A first version of this report blamed the small number of good images in `val`. That is not enough. We simulated what the size of `val` causes on its own, when its images and the good test images follow the same distribution, and compared it with what we observe.
+
+<!-- threshold -->
+| Category | False rejects | Expected from the size of `val` | Probability of as many | Shift | p-value of the shift | False rejects, recalibrated | Escaped, recalibrated |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| bottle | 0 of 20 (0%) | 5.1% | 1.000 | 0.42 | 0.416 | 10% | 0% |
+| cable | 2 of 58 (3%) | 4.9% | 0.581 | 0.41 | 0.229 | 4% | 21% |
+| capsule | 0 of 23 (0%) | 4.9% | 1.000 | 0.46 | 0.626 | 9% | 5% |
+| carpet | 10 of 28 (36%) | 4.0% | < 0.001 | 0.73 | 0.002 | 7% | 4% |
+| grid | 7 of 21 (33%) | 4.3% | 0.002 | 0.63 | 0.134 | 9% | 5% |
+| hazelnut | 0 of 40 (0%) | 3.1% | 1.000 | 0.24 | < 0.001 | 5% | 0% |
+| leather | 5 of 32 (16%) | 4.6% | 0.064 | 0.84 | < 0.001 | 7% | 0% |
+| pill | 3 of 26 (12%) | 4.2% | 0.136 | 0.53 | 0.687 | 8% | 21% |
+| tile | 0 of 33 (0%) | 4.7% | 1.000 | 0.48 | 0.848 | 8% | 0% |
+| toothbrush | 3 of 12 (25%) | 14.7% | 0.279 | 0.61 | 0.499 | 14% | 32% |
+| transistor | 1 of 60 (2%) | 5.1% | 0.790 | 0.65 | 0.044 | 4% | 6% |
+| wood | 12 of 19 (63%) | 4.4% | < 0.001 | 0.78 | 0.001 | 11% | 6% |
+| zipper | 6 of 32 (19%) | 4.6% | 0.035 | 0.74 | 0.002 | 7% | 17% |
+<!-- /threshold -->
+
+- **Shift**: probability that a good test image scores higher than a good image of `val`. 0.50 means no shift. Its p-value comes from a permutation test.
+- **Recalibrated**: half of the good test images set the threshold, the other half measure the false rejects (mean of 2,000 random halves).
+
+What it shows:
+
+- A small `val` explains about 5 % of false rejects, not 63 %. Over the 13 categories, 49 good images out of 404 are rejected where about 19 are expected.
+- On `wood`, `carpet`, `leather` and `zipper`, the good test images score higher than those of `val`: they do not follow the same distribution. More images from the same source as `val` would not fix it.
+- `grid` rejects more good images than its size explains (probability 0.002), but its shift is not established (p = 0.13): only its highest scores move away, not the whole group.
+- `hazelnut` shifts the other way, which hides the problem instead of causing false rejects.
+- `toothbrush` (25 %) is different: with 6 images in `val`, chance alone is a sufficient explanation.
+- `val` is drawn from the training folder of MVTec AD, the good test images come from another folder. What differs between them (lighting, batch, physical sample) is not established here.
+
+What it changes: a threshold must be set on good parts taken under the conditions of use, and checked again when these conditions change. On `wood`, recalibrating on 9 such images brings the false rejects from 63 % to about 11 %. It has a price: about 6 % of its defects then escape, against none.
+
+This recalibration is a diagnosis, not a result: it uses good test images, so its figures must not replace those of the first table. The 13 shifts are tested without correction for multiple tests: a p-value just under 0.05, as on `transistor`, proves little on its own.
+
 ## Limits
 
+- The final comparison uses the same kind of threshold on `metal_nut` and `screw`. Their good test images are sealed, so a similar shift cannot be ruled out before the final evaluation.
 - One seed for the 13 categories with an open test. The effect of the seed is only measured on `metal_nut` and `screw`.
 - The anomalib version was run on `bottle` only, by choice.
 - `metal_nut` reaches an image AUROC of 1.000 on the development images: this metric cannot show an improvement there. Pixel metrics and `screw` leave more room.

@@ -7,7 +7,7 @@ from kiroshi.data.categories import EXPECTED_COUNTS
 
 FAKE_SIZE = 64
 
-# Arbitrary split of the defective counts of spec section 3.2 across defect types.
+# Real totals of defective images, split arbitrarily across defect types.
 FAKE_DEFECT_COUNTS = {
     "metal_nut": {"bent": 25, "color": 22, "flip": 23, "scratch": 23},
     "screw": {
